@@ -1,4 +1,4 @@
-"""Smoke tests verifying the v0.1.0 sw-cad-ai package scaffold."""
+"""Smoke tests verifying the sw-cad-ai package scaffold."""
 
 from sw_cad_ai import __version__, auditor, bridge, intent, mcp_server, solvers
 from sw_cad_ai.auditor import Severity, run_basic_intent_audit
@@ -13,7 +13,7 @@ from sw_cad_ai.solvers import (
 
 
 def test_package_imports_and_version() -> None:
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.2.0"
     assert all(m is not None for m in (intent, solvers, auditor, bridge, mcp_server))
 
 

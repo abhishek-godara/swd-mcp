@@ -144,6 +144,7 @@ def test_mcp_server_exposes_5_tools_and_runs_end_to_end(tmp_path: Path) -> None:
         "audit_step_file",
         "generate_sample_step",
         "inspect_solidworks_active",
+        "audit_kinematics_and_access",
     }
 
     # 1. clarify_design_intent

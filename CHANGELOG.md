@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-01
+
+### Added
+- **Assembly Kinematics Auditor (`sw_cad_ai.auditor.kinematics`):** Implemented Screw-Theory Constraint Jacobian SVD diagnostics (`analyze_assembly_kinematics`) computing true instantaneous mobility $M = 6(N - 1) - \operatorname{rank}(J_c)$, right-nullspace unrestrained DOFs ($\ker(J_c)$), rank-revealing QR dependent-mate attribution, and classification distinguishing Benign Geometric Redundancy ($r > 0, \|\Phi\| \le \epsilon \rightarrow \text{YELLOW}$) from Impossible Contradictory Mates ($r > 0, \|\Phi\| > \epsilon \rightarrow \text{RED}$).
+- **Two-Stage Wrench Access Auditor (`sw_cad_ai.auditor.tool_access`):** Implemented `audit_wrench_access()` using `build123d`/OCCT solid sweeps for axial socket/driver clearance and $360^\circ$ hex-key radial swing arcs across both install-order (RED if obstructed) and final/cover-installed assembly states (YELLOW if obstructed only after cover installation), with automatic B-Rep stepped-fastener detection when explicit fastener specs are omitted.
+- **6th MCP Tool (`audit_kinematics_and_access`):** Exposed combined Screw-Theory kinematics and two-stage wrench access auditing on `MCPServer` in `sw_cad_ai.mcp_server.server`.
+- **Verification (`tests/test_kinematics_and_access.py`):** Added 7 comprehensive tests covering 4-bar linkage mobility, benign redundancy vs contradictory mates, auto-detected STEP fasteners, two-stage install-order vs cover obstruction, hex-key swing sweeps, and end-to-end MCP tool invocation.
+
+### Fixed
+- **SolidWorks COM Bridge (`sw_cad_ai.bridge.solidworks_bridge`):** Updated `_default_connect_com()` to fall back to `win32com.client.Dispatch("SldWorks.Application")` when `SLDWORKS.exe` is confirmed running and `GetActiveObject("SldWorks.Application")` fails with COM ROT error `MK_E_UNAVAILABLE` (`-2147221021`), while remaining strictly fail-closed when `SLDWORKS.exe` is absent, `ActiveDoc` is missing, or `GetWhatsWrong` fails.
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

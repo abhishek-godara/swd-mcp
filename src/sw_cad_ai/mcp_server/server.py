@@ -1,4 +1,4 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 5 sw-cad-ai engineering tools."""
+"""MCPServer (mcp 2.x) stdio server exposing the 6 sw-cad-ai engineering tools."""
 
 from pathlib import Path
 from typing import Any, Literal
@@ -6,7 +6,14 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 
 from sw_cad_ai.auditor import (
+    AssemblyBody,
+    AssemblyMate,
+    AuditFinding,
+    AuditReport,
+    FastenerAccessSpec,
+    analyze_assembly_kinematics,
     audit_step_file as run_step_audit,
+    audit_wrench_access,
     build_clean_assembly_step,
     build_flawed_assembly_step,
     run_basic_intent_audit,
@@ -24,7 +31,7 @@ from sw_cad_ai.solvers import (
 
 
 def create_server() -> MCPServer:
-    """Create and configure the sw-cad-ai MCPServer with 5 core tools."""
+    """Create and configure the sw-cad-ai MCPServer with 6 core tools."""
     mcp = MCPServer("sw-cad-ai")
 
     @mcp.tool()
@@ -169,6 +176,74 @@ def create_server() -> MCPServer:
         """Inspect active SolidWorks document via fail-closed COM bridge."""
         result = SolidWorksBridge().inspect_active_document()
         return result.model_dump()
+
+    @mcp.tool()
+    def audit_kinematics_and_access(
+        bodies: list[dict[str, Any]] | None = None,
+        mates: list[dict[str, Any]] | None = None,
+        expected_mobility: int | None = None,
+        residual_eps: float = 1e-3,
+        step_path: str | None = None,
+        fasteners: list[dict[str, Any]] | None = None,
+        part_stages: dict[str, int] | None = None,
+        cover_labels: list[str] | None = None,
+        target_name: str = "assembly",
+    ) -> dict[str, Any]:
+        """Run Screw-Theory Jacobian SVD kinematics and two-stage OCCT wrench access audits."""
+        if bodies is None and step_path is None:
+            raise ValueError(
+                "Provide assembly bodies/mates for kinematics, a step_path for tool access, or both."
+            )
+
+        kin_report = None
+        access_report = None
+        combined_findings: list[AuditFinding] = []
+        metadata: dict[str, Any] = {}
+
+        if bodies is not None:
+            body_objs = [AssemblyBody.model_validate(b) for b in bodies]
+            mate_objs = [AssemblyMate.model_validate(m) for m in (mates or [])]
+            kin_report = analyze_assembly_kinematics(
+                bodies=body_objs,
+                mates=mate_objs,
+                target_name=target_name,
+                residual_eps=residual_eps,
+                expected_mobility=expected_mobility,
+            )
+            combined_findings.extend(kin_report.audit_report.findings)
+            metadata["kinematics"] = kin_report.audit_report.metadata
+
+        if step_path is not None:
+            fastener_objs = (
+                [FastenerAccessSpec.model_validate(f) for f in fasteners]
+                if fasteners is not None
+                else None
+            )
+            access_report = audit_wrench_access(
+                step_path=step_path,
+                fasteners=fastener_objs,
+                part_stages=part_stages,
+                cover_labels=cover_labels,
+                target_name=target_name,
+            )
+            combined_findings.extend(access_report.audit_report.findings)
+            metadata["tool_access"] = access_report.audit_report.metadata
+
+        combined_report = AuditReport(
+            target=target_name,
+            findings=combined_findings,
+            metadata=metadata,
+        )
+        return {
+            "passed": combined_report.passed,
+            "red_count": combined_report.red_count,
+            "yellow_count": combined_report.yellow_count,
+            "green_count": combined_report.green_count,
+            "kinematics": kin_report.model_dump() if kin_report is not None else None,
+            "tool_access": access_report.model_dump() if access_report is not None else None,
+            "report": combined_report.model_dump(),
+            "markdown": combined_report.to_markdown(),
+        }
 
     return mcp
 
