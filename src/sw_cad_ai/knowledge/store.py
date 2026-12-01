@@ -172,6 +172,21 @@ def embed_text_gemini(
     return [float(x) for x in values]
 
 
+class StorageBudgetStatus(BaseModel):
+    """Disk-budget and deduplication metrics for the DuckDB RAG knowledge store."""
+
+    db_path: str
+    corpus_bytes: int
+    corpus_mb: float
+    db_bytes: int
+    total_storage_bytes: int
+    total_storage_gb: float
+    max_storage_gb: float
+    budget_utilization_pct: float
+    tracked_files: int
+    total_chunks: int
+
+
 class IngestResult(BaseModel):
     """Summary returned after ingesting a knowledge folder into DuckDB."""
 
@@ -179,10 +194,16 @@ class IngestResult(BaseModel):
     db_path: str
     files_scanned: int
     files_ingested: int
+    files_skipped_unchanged: int = 0
+    files_deduplicated: int = 0
     chunks_total: int
     chunks_updated: int
     embeddings_computed: int
     embedding_model: str | None = None
+    corpus_bytes: int = 0
+    total_storage_gb: float = 0.0
+    max_storage_gb: float = 25.0
+    budget_utilization_pct: float = 0.0
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -207,6 +228,7 @@ class KnowledgeStore:
         db_path: str | Path | None = None,
         api_key: str | None = None,
         embedding_model: str = _DEFAULT_EMBEDDING_MODEL,
+        max_storage_gb: float = 25.0,
     ) -> None:
         if db_path is None:
             resolved_db = str((default_project_root() / "knowledge.duckdb").resolve())
@@ -220,6 +242,7 @@ class KnowledgeStore:
         self.db_path = resolved_db
         self.api_key = api_key if api_key is not None else resolve_gemini_api_key()
         self.embedding_model = embedding_model
+        self.max_storage_gb = float(max_storage_gb)
         self._conn = duckdb.connect(self.db_path)
         self._init_schema()
 
@@ -238,6 +261,17 @@ class KnowledgeStore:
             )
             """
         )
+        self._conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS knowledge_files (
+                source_path VARCHAR PRIMARY KEY,
+                file_hash VARCHAR NOT NULL,
+                file_size_bytes BIGINT NOT NULL,
+                chunk_count INTEGER NOT NULL,
+                has_embeddings BOOLEAN NOT NULL DEFAULT FALSE
+            )
+            """
+        )
 
     def close(self) -> None:
         self._conn.close()
@@ -252,47 +286,147 @@ class KnowledgeStore:
         row = self._conn.execute("SELECT COUNT(*) FROM knowledge_chunks").fetchone()
         return int(row[0]) if row else 0
 
+    def storage_status(self, max_storage_gb: float | None = None) -> StorageBudgetStatus:
+        """Report indexed corpus bytes, DuckDB file size, and utilization vs budget."""
+        budget_gb = float(max_storage_gb if max_storage_gb is not None else self.max_storage_gb)
+        row = self._conn.execute(
+            "SELECT COALESCE(SUM(file_size_bytes), 0), COUNT(*) FROM knowledge_files"
+        ).fetchone()
+        corpus_bytes = int(row[0]) if row else 0
+        tracked_files = int(row[1]) if row else 0
+
+        db_bytes = 0
+        if self.db_path != ":memory:":
+            db_file = Path(self.db_path)
+            if db_file.is_file():
+                db_bytes = int(db_file.stat().st_size)
+
+        total_bytes = corpus_bytes + db_bytes
+        total_gb = total_bytes / (1024.0**3)
+        pct = (total_gb / budget_gb * 100.0) if budget_gb > 0 else 100.0
+        return StorageBudgetStatus(
+            db_path=self.db_path,
+            corpus_bytes=corpus_bytes,
+            corpus_mb=round(corpus_bytes / (1024.0**2), 4),
+            db_bytes=db_bytes,
+            total_storage_bytes=total_bytes,
+            total_storage_gb=round(total_gb, 6),
+            max_storage_gb=budget_gb,
+            budget_utilization_pct=round(pct, 4),
+            tracked_files=tracked_files,
+            total_chunks=self.chunk_count(),
+        )
+
     def ingest_folder(
         self,
         knowledge_dir: str | Path | None = None,
         *,
         use_embeddings: bool = True,
         force_reindex: bool = False,
+        max_storage_gb: float | None = None,
     ) -> IngestResult:
-        """Scan knowledge_dir for .md/.txt/.pdf documents and index into DuckDB."""
+        """Scan knowledge_dir for .md/.txt/.pdf documents and index into DuckDB.
+
+        Performs SHA-256 incremental file deduplication (skipping unchanged files and
+        duplicate copies with identical SHA-256 hashes) and tracks disk-budget limits.
+        """
         kdir = Path(knowledge_dir) if knowledge_dir is not None else (default_project_root() / "knowledge")
         kdir = kdir.resolve()
         if not kdir.exists():
             raise FileNotFoundError(f"Knowledge directory not found: {kdir}")
 
+        budget_gb = float(max_storage_gb if max_storage_gb is not None else self.max_storage_gb)
+        budget_bytes = int(budget_gb * (1024.0**3))
+
         files = sorted(
             p for p in kdir.rglob("*") if p.is_file() and p.suffix.lower() in _SUPPORTED_EXTENSIONS
         )
 
+        existing_files: dict[str, tuple[str, int, int, bool]] = {
+            r[0]: (r[1], int(r[2]), int(r[3]), bool(r[4]))
+            for r in self._conn.execute(
+                "SELECT source_path, file_hash, file_size_bytes, chunk_count, has_embeddings FROM knowledge_files"
+            ).fetchall()
+        }
         existing_hashes = {
             r[0]: (r[1], r[2])
             for r in self._conn.execute(
                 "SELECT chunk_id, content_hash, embedding IS NOT NULL FROM knowledge_chunks"
             ).fetchall()
         }
+        existing_chunk_paths: dict[str, list[str]] = {}
+        for cid, spath in self._conn.execute(
+            "SELECT chunk_id, source_path FROM knowledge_chunks"
+        ).fetchall():
+            existing_chunk_paths.setdefault(spath, []).append(cid)
 
         warnings: list[str] = []
         files_ingested = 0
+        files_skipped_unchanged = 0
+        files_deduplicated = 0
         chunks_updated = 0
         embeddings_computed = 0
         active_chunk_ids: set[str] = set()
+        active_source_paths: set[str] = set()
+        seen_file_hashes: dict[str, str] = {}
         should_embed = bool(use_embeddings and self.api_key)
+        running_corpus_bytes = 0
 
         for file_path in files:
             rel_path = file_path.relative_to(kdir).as_posix()
+            raw_bytes = file_path.read_bytes()
+            file_hash = hashlib.sha256(raw_bytes).hexdigest()
+            file_size = len(raw_bytes)
+
+            # Deduplicate identical files located at multiple paths in knowledge_dir
+            if file_hash in seen_file_hashes:
+                files_deduplicated += 1
+                warnings.append(
+                    f"Deduplicated '{rel_path}': identical SHA-256 content already indexed from '{seen_file_hashes[file_hash]}'."
+                )
+                continue
+
+            # Disk-budget guardrail (measured against projected corpus + existing DB bytes)
+            db_size = (
+                Path(self.db_path).stat().st_size
+                if self.db_path != ":memory:" and Path(self.db_path).is_file()
+                else 0
+            )
+            if budget_bytes > 0 and (running_corpus_bytes + db_size + file_size) > budget_bytes:
+                warnings.append(
+                    f"Storage budget exceeded ({budget_gb:.4f} GB limit): skipped '{rel_path}' ({file_size} bytes)."
+                )
+                continue
+
+            prev_file = existing_files.get(rel_path)
+            if (
+                not force_reindex
+                and prev_file is not None
+                and prev_file[0] == file_hash
+                and (prev_file[3] or not should_embed)
+            ):
+                files_skipped_unchanged += 1
+                files_ingested += 1
+                seen_file_hashes[file_hash] = rel_path
+                active_source_paths.add(rel_path)
+                running_corpus_bytes += file_size
+                for cid in existing_chunk_paths.get(rel_path, ()):
+                    active_chunk_ids.add(cid)
+                continue
+
             text, warn = _read_document_text(file_path)
             if warn:
                 warnings.append(warn)
             if not text:
                 continue
 
+            seen_file_hashes[file_hash] = rel_path
+            active_source_paths.add(rel_path)
             files_ingested += 1
+            running_corpus_bytes += file_size
+
             chunks = _chunk_markdown_or_text(text, source_label=rel_path)
+            file_has_emb = True
             for idx, (section_title, content) in enumerate(chunks):
                 chunk_id = hashlib.sha256(f"{rel_path}::{idx}".encode("utf-8")).hexdigest()[:24]
                 content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
@@ -306,6 +440,8 @@ class KnowledgeStore:
                     and (prev[1] or not should_embed)
                 )
                 if unchanged:
+                    if not prev[1]:
+                        file_has_emb = False
                     continue
 
                 embedding_vec: list[float] | None = None
@@ -321,7 +457,10 @@ class KnowledgeStore:
                         warnings.append(
                             f"Gemini embedding fallback to BM25 for '{rel_path}#{idx}': {exc}"
                         )
-                        should_embed = False  # avoid stalling remaining chunks if API unreachable
+                        should_embed = False
+                        file_has_emb = False
+                else:
+                    file_has_emb = False
 
                 tokens = _tokenize(f"{rel_path} {section_title} {content}")
                 self._conn.execute(
@@ -344,7 +483,16 @@ class KnowledgeStore:
                 )
                 chunks_updated += 1
 
-        # Remove stale chunks for deleted files inside the indexed root
+            self._conn.execute(
+                """
+                INSERT OR REPLACE INTO knowledge_files (
+                    source_path, file_hash, file_size_bytes, chunk_count, has_embeddings
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                [rel_path, file_hash, file_size, len(chunks), file_has_emb],
+            )
+
+        # Remove stale chunks and file entries for deleted/deduplicated paths
         stale_ids = [cid for cid in existing_hashes if cid not in active_chunk_ids]
         if stale_ids:
             placeholders = ", ".join("?" for _ in stale_ids)
@@ -352,16 +500,30 @@ class KnowledgeStore:
                 f"DELETE FROM knowledge_chunks WHERE chunk_id IN ({placeholders})",
                 stale_ids,
             )
+        stale_files = [sp for sp in existing_files if sp not in active_source_paths]
+        if stale_files:
+            placeholders = ", ".join("?" for _ in stale_files)
+            self._conn.execute(
+                f"DELETE FROM knowledge_files WHERE source_path IN ({placeholders})",
+                stale_files,
+            )
 
+        budget_status = self.storage_status(max_storage_gb=budget_gb)
         return IngestResult(
             knowledge_dir=str(kdir),
             db_path=self.db_path,
             files_scanned=len(files),
             files_ingested=files_ingested,
+            files_skipped_unchanged=files_skipped_unchanged,
+            files_deduplicated=files_deduplicated,
             chunks_total=self.chunk_count(),
             chunks_updated=chunks_updated,
             embeddings_computed=embeddings_computed,
             embedding_model=self.embedding_model if embeddings_computed > 0 else None,
+            corpus_bytes=budget_status.corpus_bytes,
+            total_storage_gb=budget_status.total_storage_gb,
+            max_storage_gb=budget_status.max_storage_gb,
+            budget_utilization_pct=budget_status.budget_utilization_pct,
             warnings=warnings,
         )
 

@@ -2,7 +2,10 @@
 
 from sw_cad_ai.bridge.base import ExecutionBackend, HeadlessBridge
 from sw_cad_ai.bridge.solidworks_bridge import (
+    AssemblyComponentInfo,
+    AssemblyMateInfo,
     BridgeStatus,
+    SolidWorksAssemblyMatesResult,
     SolidWorksBridge,
     SolidWorksExportResult,
     SolidWorksInspectionResult,
@@ -10,9 +13,12 @@ from sw_cad_ai.bridge.solidworks_bridge import (
 )
 
 __all__ = [
+    "AssemblyComponentInfo",
+    "AssemblyMateInfo",
     "BridgeStatus",
     "ExecutionBackend",
     "HeadlessBridge",
+    "SolidWorksAssemblyMatesResult",
     "SolidWorksBridge",
     "SolidWorksExportResult",
     "SolidWorksInspectionResult",

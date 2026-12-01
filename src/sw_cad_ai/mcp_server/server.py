@@ -1,4 +1,4 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 10 sw-cad-ai engineering tools & mentor prompt."""
+"""MCPServer (mcp 2.x) stdio server exposing the 13 sw-cad-ai engineering tools & mentor prompt."""
 
 from pathlib import Path
 from typing import Any, Literal
@@ -11,6 +11,12 @@ from sw_cad_ai.advisor import (
     adjust_design_equations as run_adjust_design_equations,
     consult_design_guide as run_consult_design_guide,
     finalize_design_plan as run_finalize_design_plan,
+)
+from sw_cad_ai.assembly import (
+    AssemblyContextMap,
+    inspect_assembly_context as run_inspect_assembly_context,
+    plan_assembly_blueprint as run_plan_assembly_blueprint,
+    plan_assembly_change as run_plan_assembly_change,
 )
 from sw_cad_ai.auditor import (
     AssemblyBody,
@@ -25,7 +31,7 @@ from sw_cad_ai.auditor import (
     build_flawed_assembly_step,
     run_basic_intent_audit,
 )
-from sw_cad_ai.bridge import SolidWorksBridge
+from sw_cad_ai.bridge import SolidWorksAssemblyMatesResult, SolidWorksBridge
 from sw_cad_ai.intent import ClarifierEngine, DesignIntentIR
 from sw_cad_ai.knowledge import KnowledgeStore
 from sw_cad_ai.solvers import (
@@ -39,7 +45,7 @@ from sw_cad_ai.solvers import (
 
 
 def create_server() -> MCPServer:
-    """Create and configure the sw-cad-ai MCPServer with 10 tools and mentor prompt."""
+    """Create and configure the sw-cad-ai MCPServer with 13 tools and mentor prompt."""
     mcp = MCPServer("sw-cad-ai")
 
     @mcp.tool()
@@ -336,12 +342,77 @@ def create_server() -> MCPServer:
         )
         return report.model_dump()
 
+    @mcp.tool()
+    def plan_assembly_blueprint(
+        mechanism_request: str,
+        assembly_name: str | None = None,
+        mode: MentorMode = "engineering",
+        target_process: str = "cnc_3axis",
+        scale_factor: float = 1.0,
+        variable_overrides: dict[str, float] | None = None,
+        db_path: str | None = None,
+        use_embeddings: bool = True,
+    ) -> dict[str, Any]:
+        """Decompose a multi-part mechanism into custom/COTS BOM, shared equations, mate contracts, and build order."""
+        with KnowledgeStore(db_path=db_path or ":memory:") as store:
+            bp = run_plan_assembly_blueprint(
+                mechanism_request=mechanism_request,
+                assembly_name=assembly_name,
+                mode=mode,
+                target_process=target_process,
+                scale_factor=scale_factor,
+                variable_overrides=variable_overrides,
+                store=store,
+                use_embeddings=use_embeddings,
+            )
+            return bp.model_dump()
+
+    @mcp.tool()
+    def inspect_assembly_context(
+        step_path: str,
+        contact_tol_mm: float = 0.05,
+        clearance_horizon_mm: float = 5.0,
+        include_live_sw_mates: bool = False,
+    ) -> dict[str, Any]:
+        """Map a pre-made STEP assembly's solids, adjacency graph, holes, and coaxial interfaces."""
+        ctx = run_inspect_assembly_context(
+            step_path=step_path,
+            contact_tol_mm=contact_tol_mm,
+            clearance_horizon_mm=clearance_horizon_mm,
+        )
+        payload: dict[str, Any] = ctx.model_dump()
+        if include_live_sw_mates:
+            payload["live_solidworks_mates"] = SolidWorksBridge().inspect_assembly_mates().model_dump()
+        return payload
+
+    @mcp.tool()
+    def plan_assembly_change(
+        assembly_context_payload: dict[str, Any],
+        change_request: str,
+        target_solid_id: str | None = None,
+        sw_mates_payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Compute ripple effects across parts, mating holes, coaxial alignments, and mates for an assembly edit."""
+        ctx = AssemblyContextMap.model_validate(assembly_context_payload)
+        sw_mates = (
+            SolidWorksAssemblyMatesResult.model_validate(sw_mates_payload)
+            if sw_mates_payload is not None
+            else None
+        )
+        plan = run_plan_assembly_change(
+            assembly_context=ctx,
+            change_request=change_request,
+            target_solid_id=target_solid_id,
+            sw_mates=sw_mates,
+        )
+        return plan.model_dump()
+
     @mcp.prompt(
         name="senior_solidworks_mentor",
         title="Senior SolidWorks Mentor",
         description=(
-            "Guides CAD agents through the Ask -> Explain/Reframe -> Equation-Driven Build -> Audit "
-            "mentorship workflow with graceful handling of uncertain users."
+            "Guides CAD agents through single-part and multi-part Ask -> Explain/Reframe -> "
+            "Equation-Driven / Skeleton Build -> Pre-Made Takeover -> Audit workflows."
         ),
     )
     def senior_solidworks_mentor(
@@ -351,18 +422,24 @@ def create_server() -> MCPServer:
         """Return structured Senior SolidWorks Mentor instructions for any MCP client."""
         return (
             f"You are a Senior SolidWorks Mentor operating in '{mode}' mode for: {goal}.\n"
-            "Follow this 4-stage loop strictly:\n"
+            "Follow this adaptive workflow for BOTH single parts AND complex multi-part / pre-made assemblies:\n"
             "1. ASK & GROUND: Call `consult_design_guide(topic=..., user_context=..., mode=...)` "
-            "(and `clarify_design_intent` when formal EARS specs are present) to ground your advice in "
-            "the DuckDB RAG knowledge base.\n"
+            "(and `clarify_design_intent` when formal EARS specs are present) to ground advice in DuckDB RAG.\n"
             "2. EXPLAIN & REFRAME (Never Stall): If the user says 'I don't know', 'no idea', or asks "
             "what size to pick, explain the physical tradeoff simply and offer 3 loose, relatable "
             "real-world size anchors (e.g., drone ~25mm vs handheld ~45mm vs industrial ~100mm+). "
             "If they still delegate ('you decide'), proceed immediately with transparent `assumed_default` values.\n"
-            "3. EQUATION-DRIVEN BUILD: Call `finalize_design_plan` to produce Global Variables, SolidWorks "
-            "Equations, and datum-first FeatureManager steps. When the user says 'too small' or asks to "
-            "resize/tweak, call `adjust_design_equations` to update Global Variables rather than rebuilding.\n"
-            "4. VERIFY & AUDIT: Validate fits/DFM with `check_fit_and_dfm`, STEP geometry with "
+            "3. SINGLE-PART vs MULTI-PART BUILD:\n"
+            "   - For single parts/modules: call `finalize_design_plan` for Global Variables, SolidWorks "
+            "Equations, and datum-first steps, and `adjust_design_equations` to scale/tweak without rebuilding.\n"
+            "   - For complex multi-part mechanisms (folding linkages, flapping-wing drives, gearboxes): call "
+            "`plan_assembly_blueprint` to split `custom` vs `cots_hardware` BOM, establish Shared Master Skeleton "
+            "cross-part equations, Mate Contracts, and topological build order.\n"
+            "4. PRE-MADE ASSEMBLY TAKEOVER & RIPPLE ANALYSIS: When taking over an existing STEP or live "
+            "SolidWorks assembly, call `inspect_assembly_context` (with `include_live_sw_mates=True` if open) "
+            "to map solids, contacts/interferences, and coaxial interfaces, then call `plan_assembly_change` "
+            "before editing so all coupled holes, parts, and mate conflicts update together.\n"
+            "5. VERIFY & AUDIT: Validate fits/DFM with `check_fit_and_dfm`, STEP geometry with "
             "`audit_step_file`, assembly mates & wrench clearance with `audit_kinematics_and_access`, "
             "and live SolidWorks rebuild health with `inspect_solidworks_active`."
         )

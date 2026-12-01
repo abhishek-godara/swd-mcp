@@ -241,16 +241,19 @@ def test_quick_mode_and_gemini_flash_optional_synthesis(
         assert "Global Variables" in res.mentor_guidance
 
 
-def test_mcp_server_exposes_10_tools_and_senior_mentor_prompt(tmp_path: Path) -> None:
+def test_mcp_server_exposes_13_tools_and_senior_mentor_prompt(tmp_path: Path) -> None:
     server = create_server()
     tools = asyncio.run(server.list_tools())
     tool_names = {t.name for t in tools}
-    assert len(tool_names) == 10
+    assert len(tool_names) == 13
     assert {
         "ingest_knowledge_folder",
         "consult_design_guide",
         "finalize_design_plan",
         "adjust_design_equations",
+        "plan_assembly_blueprint",
+        "inspect_assembly_context",
+        "plan_assembly_change",
     }.issubset(tool_names)
 
     prompts = asyncio.run(server.list_prompts())
