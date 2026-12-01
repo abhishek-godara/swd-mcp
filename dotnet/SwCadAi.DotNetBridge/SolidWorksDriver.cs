@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Win32;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 
@@ -141,12 +142,122 @@ public sealed class SolidWorksDriver : IDisposable
         }
     }
 
+    private static string? FindSolidWorksExecutable(string? explicitPath = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))
+        {
+            return Path.GetFullPath(explicitPath);
+        }
+
+        // 1. Registry: CLSID LocalServer32 for SldWorks.Application
+        foreach (string progId in ProgIdCandidates)
+        {
+            try
+            {
+                if (CLSIDFromProgID(progId, out Guid clsid) == 0)
+                {
+                    using var key = Registry.ClassesRoot.OpenSubKey($@"CLSID\{clsid:B}\LocalServer32");
+                    string? raw = key?.GetValue(null) as string;
+                    if (!string.IsNullOrWhiteSpace(raw))
+                    {
+                        string cleaned = raw.Trim().Trim('"');
+                        int exeIdx = cleaned.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+                        if (exeIdx > 0)
+                        {
+                            string exePath = cleaned[..(exeIdx + 4)].Trim('"');
+                            if (File.Exists(exePath)) return exePath;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Continue to fallback lookups
+            }
+        }
+
+        // 2. Registry: App Paths\SLDWORKS.exe
+        try
+        {
+            using var appPathKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\SLDWORKS.exe");
+            if (appPathKey is not null)
+            {
+                string? direct = (appPathKey.GetValue(null) as string)?.Trim('"');
+                if (!string.IsNullOrWhiteSpace(direct) && File.Exists(direct)) return direct;
+                string? folder = (appPathKey.GetValue("Path") as string)?.Trim('"');
+                if (!string.IsNullOrWhiteSpace(folder))
+                {
+                    string candidate = Path.Combine(folder, "SLDWORKS.exe");
+                    if (File.Exists(candidate)) return candidate;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore registry permission issues
+        }
+
+        // 3. Registry: HKLM\SOFTWARE\SolidWorks\SOLIDWORKS *\Setup\SolidWorks Folder
+        try
+        {
+            using var swRoot = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\SolidWorks");
+            if (swRoot is not null)
+            {
+                foreach (string sub in swRoot.GetSubKeyNames().OrderByDescending(n => n, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!sub.StartsWith("SOLIDWORKS", StringComparison.OrdinalIgnoreCase)) continue;
+                    using var setupKey = swRoot.OpenSubKey($@"{sub}\Setup");
+                    string? folder = (setupKey?.GetValue("SolidWorks Folder") as string)?.Trim('"');
+                    if (!string.IsNullOrWhiteSpace(folder))
+                    {
+                        string candidate = Path.Combine(folder, "SLDWORKS.exe");
+                        if (File.Exists(candidate)) return candidate;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore registry permission issues
+        }
+
+        // 4. Standard Program Files fallback
+        string[] standardCandidates =
+        {
+            Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles), "SOLIDWORKS Corp", "SOLIDWORKS", "SLDWORKS.exe"),
+            @"C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SLDWORKS.exe",
+        };
+        foreach (string candidate in standardCandidates)
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
     private (ISldWorks? App, string Status, bool MultipleWindows, string ErrorMessage) ResolveBoundSolidWorksOnSta(
         int? targetPid,
         bool allowSpawn)
+        => EnsureConnected(targetPid, autoLaunch: allowSpawn);
+
+    private (ISldWorks? App, string Status, bool MultipleWindows, string ErrorMessage) EnsureConnected(
+        int? targetPid,
+        bool autoLaunch = true,
+        int timeoutSec = 60,
+        string? executablePath = null)
     {
         var runningPids = DialogWatchdog.GetRunningSldWorksPids();
         var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+
+        if (visibleWindows.Count > 1 && !targetPid.HasValue)
+        {
+            string summary = string.Join(", ", visibleWindows.Select(w => $"PID {w.Pid} ('{w.Title}')"));
+            return (
+                null,
+                "blocked",
+                true,
+                $"Multiple visible SolidWorks windows are open ({summary}). Specify target_pid before attaching."
+            );
+        }
 
         if (_boundApp is not null)
         {
@@ -169,17 +280,6 @@ public sealed class SolidWorksDriver : IDisposable
             _boundApp = null;
             _boundPid = null;
             _boundHwnd = null;
-        }
-
-        if (visibleWindows.Count > 1 && !targetPid.HasValue)
-        {
-            string summary = string.Join(", ", visibleWindows.Select(w => $"PID {w.Pid} ('{w.Title}')"));
-            return (
-                null,
-                "blocked",
-                true,
-                $"Multiple visible SolidWorks windows are open ({summary}). Specify target_pid before attaching."
-            );
         }
 
         if (runningPids.Count > 0)
@@ -209,28 +309,85 @@ public sealed class SolidWorksDriver : IDisposable
             );
         }
 
-        if (!allowSpawn)
+        if (!autoLaunch)
         {
             return (null, "unavailable", false, "SLDWORKS.exe is not running.");
         }
 
-        Type? swType = Type.GetTypeFromProgID("SldWorks.Application");
-        if (swType is null)
+        string? swExe = FindSolidWorksExecutable(executablePath);
+        if (string.IsNullOrWhiteSpace(swExe))
         {
-            return (null, "unavailable", false, "SldWorks.Application ProgID is not registered.");
-        }
-        if (Activator.CreateInstance(swType) is not ISldWorks spawned)
-        {
-            return (null, "unavailable", false, "Failed to create visible SldWorks.Application instance.");
+            return (null, "unavailable", false, "Could not locate SLDWORKS.exe via Registry or SOLIDWORKS Corp\\SOLIDWORKS\\SLDWORKS.exe.");
         }
 
-        spawned.Visible = true;
-        spawned.UserControl = true;
-        spawned.FrameState = (int)swWindowState_e.swWindowMaximized;
-        _boundApp = spawned;
-        _boundPid = spawned.GetProcessID();
-        _boundHwnd = ReadHwnd(spawned);
-        return (_boundApp, "ok", false, "");
+        Process? proc;
+        try
+        {
+            proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = swExe,
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Maximized,
+            });
+        }
+        catch (Exception ex)
+        {
+            return (null, "unavailable", false, $"Failed to start '{swExe}': {ex.Message}");
+        }
+
+        if (proc is null)
+        {
+            return (null, "unavailable", false, $"Process.Start returned null for '{swExe}'.");
+        }
+
+        int launchedPid = proc.Id;
+        int clampedTimeout = Math.Clamp(timeoutSec, 5, 180);
+        var deadline = DateTime.UtcNow.AddSeconds(clampedTimeout);
+        while (DateTime.UtcNow < deadline)
+        {
+            proc.Refresh();
+            if (proc.HasExited)
+            {
+                return (null, "unavailable", false, $"Launched SLDWORKS.exe (PID {launchedPid}) exited early (ExitCode={proc.ExitCode}).");
+            }
+
+            _watchdog.DismissWelcomeModals(launchedPid);
+            _watchdog.ScanSolidWorksDialogs(autoDismiss: false, targetPid: launchedPid);
+
+            bool hasMainWindow = proc.MainWindowHandle != IntPtr.Zero
+                || _watchdog.GetVisibleSolidWorksWindows().Any(w => w.Pid == launchedPid);
+            if (hasMainWindow)
+            {
+                ISldWorks? sw = TryAttachViaGetActiveObject(launchedPid) ?? TryAttachViaRotEnumeration(launchedPid);
+                if (sw is not null)
+                {
+                    try
+                    {
+                        sw.Visible = true;
+                        sw.UserControl = true;
+                    }
+                    catch
+                    {
+                        // Ignore transient COM busy flags while maximizing
+                    }
+                    EnsureVisibleAndMaximized(sw);
+                    _boundApp = sw;
+                    _boundPid = sw.GetProcessID();
+                    long hwnd = ReadHwnd(sw);
+                    _boundHwnd = hwnd != 0 ? hwnd : proc.MainWindowHandle.ToInt64();
+                    return (_boundApp, "ok", false, "");
+                }
+            }
+
+            Thread.Sleep(500);
+        }
+
+        return (
+            null,
+            "unavailable",
+            false,
+            $"Launched visible SLDWORKS.exe (PID {launchedPid}), but main window / COM ROT did not become ready within {clampedTimeout}s."
+        );
     }
 
     private static ISldWorks? TryAttachViaGetActiveObject(int? targetPid)
@@ -619,7 +776,41 @@ public sealed class SolidWorksDriver : IDisposable
         string action = req.Action.Trim().ToLowerInvariant();
         var p = req.Params ?? new Dictionary<string, JsonElement>();
 
-        var (swApp, connStatus, multipleWin, errMsg) = ResolveBoundSolidWorksOnSta(req.TargetPid, req.AllowSpawn);
+        if (action == "launch_solidworks")
+        {
+            bool alreadyRunning = runningPids.Count > 0;
+            int timeoutSec = GetInt(p, "timeout_sec", 60);
+            string? explicitExe = GetString(p, "executable_path");
+            var (launchedApp, lStatus, lMulti, lErr) = EnsureConnected(req.TargetPid, autoLaunch: true, timeoutSec: timeoutSec, executablePath: explicitExe);
+            runningPids = DialogWatchdog.GetRunningSldWorksPids();
+            visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+            dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false, targetPid: req.TargetPid ?? _boundPid);
+            if (launchedApp is null)
+            {
+                return new BridgeExecutionResponse(
+                    lStatus, action, runningPids.Count > 0, false,
+                    _boundPid, _boundHwnd, runningPids, visibleWindows, lMulti,
+                    new(), null, null, new(), false, dialogs, lErr);
+            }
+            return new BridgeExecutionResponse(
+                "ok", action, true, true,
+                _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new()
+                {
+                    ["already_running"] = alreadyRunning,
+                    ["launched"] = !alreadyRunning,
+                    ["bound_pid"] = _boundPid,
+                    ["bound_hwnd"] = _boundHwnd,
+                    ["executable_path"] = FindSolidWorksExecutable(explicitExe),
+                },
+                null, null, new(), false, dialogs,
+                alreadyRunning
+                    ? $"Reused existing SolidWorks window (PID {_boundPid})."
+                    : $"Launched and bound visible SolidWorks window (PID {_boundPid}).");
+        }
+
+        bool autoLaunchAllowed = req.AllowSpawn || action is "launch_solidworks" or "new_part" or "new_assembly";
+        var (swApp, connStatus, multipleWin, errMsg) = EnsureConnected(req.TargetPid, autoLaunch: autoLaunchAllowed);
         if (swApp is null)
         {
             return new BridgeExecutionResponse(

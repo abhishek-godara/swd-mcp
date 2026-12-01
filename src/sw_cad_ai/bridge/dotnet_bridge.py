@@ -63,12 +63,14 @@ class DotNetSolidWorksBridge:
         method: str,
         path: str,
         payload: dict[str, Any] | None = None,
+        timeout_sec: float | None = None,
     ) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json"} if payload is not None else {}
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
-        with urllib.request.urlopen(req, timeout=self.timeout_sec) as resp:
+        eff_timeout = float(timeout_sec) if timeout_sec is not None else self.timeout_sec
+        with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def health(self) -> dict[str, Any]:
@@ -123,6 +125,11 @@ class DotNetSolidWorksBridge:
     ) -> dict[str, Any]:
         """Execute a SolidWorks COM action via the .NET STA sidecar (fail-closed)."""
         try:
+            action_key = action.strip().lower()
+            req_timeout = self.timeout_sec
+            if allow_spawn or action_key in ("launch_solidworks", "new_part", "new_assembly"):
+                wait_s = float((params or {}).get("timeout_sec", 60.0)) if action_key == "launch_solidworks" else 60.0
+                req_timeout = max(self.timeout_sec, wait_s + 15.0)
             return self._request_json(
                 "POST",
                 "/execute",
@@ -133,6 +140,7 @@ class DotNetSolidWorksBridge:
                     "target_pid": target_pid,
                     "allow_spawn": allow_spawn,
                 },
+                timeout_sec=req_timeout,
             )
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             return {

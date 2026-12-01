@@ -73,7 +73,19 @@ def _act(
 
 
 SOLIDWORKS_ACTION_CATALOG: tuple[SolidWorksActionSpec, ...] = (
-    # --- 1. document (6) ---
+    # --- 1. document ---
+    _act(
+        "launch_solidworks",
+        "document",
+        "Attach to an existing visible SolidWorks window (reusing 1 window, failing closed if >1 open) or launch SLDWORKS.exe visibly and bind via ROT.",
+        {
+            "timeout_sec": {"type": "integer", "required": False, "default": 60},
+            "executable_path": {"type": "string", "required": False},
+        },
+        "seconds",
+        {"action": "launch_solidworks", "params": {"timeout_sec": 60}},
+        ["Fails closed with multiple_windows=true if >1 SolidWorks windows are open without target_pid; reuses single open window without reopening."],
+    ),
     _act(
         "new_part",
         "document",

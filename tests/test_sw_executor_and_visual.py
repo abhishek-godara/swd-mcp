@@ -445,6 +445,8 @@ def test_fourbar_catalog_and_python_executor_actions() -> None:
     assert any(m.name == "list_open_docs" for m in list_hits.matches)
     scratch_hits = discover_solidworks_actions("close all scratch docs", limit=5)
     assert any(m.name == "close_all_scratch_docs" for m in scratch_hits.matches)
+    launch_hits = discover_solidworks_actions("launch solidworks", limit=5)
+    assert any(m.name == "launch_solidworks" for m in launch_hits.matches)
 
     open_docs = [
         SimpleNamespace(GetTitle=lambda: "FourBar_CrankRocker.SLDASM", GetPathName=lambda: "D:\\fourbar\\FourBar_CrankRocker.SLDASM", GetType=lambda: 2, Visible=True),
