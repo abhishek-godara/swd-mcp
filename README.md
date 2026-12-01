@@ -1,6 +1,49 @@
-# Senior Mechanical CAD AI — Discovery & Architecture Knowledge Base
+# Senior Mechanical CAD AI (`sw-cad-ai`)
 
-Complete, unfiltered, source-verified discovery corpus and architectural blueprint for building a senior-engineer-level SolidWorks / Mechanical CAD AI system (local-first, legally compliant, neuro-symbolic).
+Complete, source-verified, clean-room neuro-symbolic Mechanical CAD AI & SolidWorks MCP system (`v0.1.0`) — paired with the full discovery corpus and architectural blueprints.
+
+> **Engineering Notice:** All solver outputs and calculation receipts are **Decision Support Only — Requires Licensed PE Verification**.
+
+---
+
+## Quick Start (`v0.1.0`)
+
+### 1. Environment Setup (Windows, Python >= 3.11)
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -e ".[dev,cad]"
+```
+
+### 2. Run the Test Suite
+
+```powershell
+.\.venv\Scripts\pytest.exe -v
+```
+
+### 3. Run the MCP Server (`stdio`)
+
+The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 5 tools:
+- `clarify_design_intent` — `DesignIntentIR` validation, Suh FR–DP coupling check, `SpecPoisoningError` guardrail, and high-EVPI clarifying questions
+- `check_fit_and_dfm` — ISO 286 fits (`isofits`) with Type III Hardcoat Anodize 50/50 fit-trap detector, CNC DFM checks (130% corner radius, thin walls, $L/D$ ratio), DuckDB ISO 273 / DIN 338 lookups, and SHA-256 PE Calculation Receipt
+- `audit_step_file` — Multi-engine STEP audit (`build123d`/OCCT + `quiddity` Rust AFR + `trimesh`) returning Red/Yellow/Green JSON & Markdown reports
+- `generate_sample_step` — Parametric `clean` and intentionally `flawed` STEP assembly generator
+- `inspect_solidworks_active` — Fail-closed SolidWorks COM inspection (`ok` / `unavailable` / `blocked`) with `GetWhatsWrong` diagnostics and STEP AP214/AP242 export
+
+```powershell
+.\.venv\Scripts\sw-cad-ai.exe
+```
+
+### 4. Sample Demo Artifacts (`./samples/`)
+
+- [`samples/clean_bracket_assembly.step`](./samples/clean_bracket_assembly.step) — Clean parametric bolted bracket assembly (passes all audits: `0 RED`).
+- [`samples/flawed_bracket_assembly.step`](./samples/flawed_bracket_assembly.step) — Intentionally flawed assembly with 2.0 mm Z-overlap solid interference, 0.6 mm thin wall, sharp `R=0` internal pocket corners, and empty coaxial M6 bolt holes.
+- [`samples/flawed_audit_report.md`](./samples/flawed_audit_report.md) — Generated Red/Yellow/Green audit report for the flawed assembly (`5 RED | 0 YELLOW | 1 GREEN`).
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) and [CHANGELOG.md](./CHANGELOG.md) for full module details.
+
+---
 
 ## Start Here (Master Synthesis Reports)
 
