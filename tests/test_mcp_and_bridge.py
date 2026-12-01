@@ -134,7 +134,7 @@ def test_solidworks_bridge_inspect_and_step_export_preserves_preferences(tmp_pat
     assert pref_store[203] == 203
 
 
-def test_mcp_server_exposes_5_tools_and_runs_end_to_end(tmp_path: Path) -> None:
+def test_mcp_server_exposes_10_tools_and_runs_end_to_end(tmp_path: Path) -> None:
     server = create_server()
     tools = asyncio.run(server.list_tools())
     tool_names = {t.name for t in tools}
@@ -145,6 +145,10 @@ def test_mcp_server_exposes_5_tools_and_runs_end_to_end(tmp_path: Path) -> None:
         "generate_sample_step",
         "inspect_solidworks_active",
         "audit_kinematics_and_access",
+        "ingest_knowledge_folder",
+        "consult_design_guide",
+        "finalize_design_plan",
+        "adjust_design_equations",
     }
 
     # 1. clarify_design_intent

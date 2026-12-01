@@ -1,12 +1,12 @@
 # Senior Mechanical CAD AI (`sw-cad-ai`)
 
-Complete, source-verified, clean-room neuro-symbolic Mechanical CAD AI & SolidWorks MCP system (`v0.2.0`) — paired with the full discovery corpus and architectural blueprints.
+Complete, source-verified, clean-room neuro-symbolic Mechanical CAD AI & SolidWorks MCP system (`v0.3.0`) — paired with the full discovery corpus and architectural blueprints.
 
 > **Engineering Notice:** All solver outputs and calculation receipts are **Decision Support Only — Requires Licensed PE Verification**.
 
 ---
 
-## Quick Start (`v0.2.0`)
+## Quick Start (`v0.3.0`)
 
 ### 1. Environment Setup (Windows, Python >= 3.11)
 
@@ -24,7 +24,11 @@ python -m venv .venv
 
 ### 3. Run the MCP Server (`stdio`)
 
-The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 6 tools:
+The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 10 tools and the `senior_solidworks_mentor` MCP prompt:
+- `ingest_knowledge_folder` — Indexes `.md`/`.txt`/`.pdf` guides in `knowledge/` into DuckDB (`models/gemini-embedding-001` + offline BM25)
+- `consult_design_guide` — Senior SolidWorks Mentor (`engineering` / `quick` modes) with RAG grounding, plain-English reframing, and loose relatable size anchors when users say `"I don't know"`
+- `finalize_design_plan` — Emits an Equation-Driven SolidWorks Build Blueprint with `global_variables`, `Tools -> Equations` text, datum-first feature steps, and `assumptions_log`
+- `adjust_design_equations` — Scales or tweaks Global Variables (e.g., `"scale 1.5x"`) and re-evaluates dependent equations in-place without rebuilding
 - `clarify_design_intent` — `DesignIntentIR` validation, Suh FR–DP coupling check, `SpecPoisoningError` guardrail, and high-EVPI clarifying questions
 - `check_fit_and_dfm` — ISO 286 fits (`isofits`) with Type III Hardcoat Anodize 50/50 fit-trap detector, CNC DFM checks (130% corner radius, thin walls, $L/D$ ratio), DuckDB ISO 273 / DIN 338 lookups, and SHA-256 PE Calculation Receipt
 - `audit_step_file` — Multi-engine STEP audit (`build123d`/OCCT + `quiddity` Rust AFR + `trimesh`) returning Red/Yellow/Green JSON & Markdown reports

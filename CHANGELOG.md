@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-01
+
+### Added
+- **Starter Clean-Room Knowledge Corpus (`knowledge/starter/`):** Added four engineering & SolidWorks modeling guides (`01_solidworks_parametric_equations.md`, `02_general_mechanical_design_workflow.md`, `03_dfm_across_processes.md`, `04_solidworks_assembly_and_review.md`).
+- **DuckDB Hybrid RAG Store (`sw_cad_ai.knowledge.store`):** Implemented `KnowledgeStore` ingesting `.md`/`.txt`/`.pdf` (via optional `pypdf`) from `knowledge/` into DuckDB, supporting Gemini AI Studio embeddings (`models/gemini-embedding-001` via stdlib `urllib` when `GEMINI_API_KEY` is in env/`.env`) combined with built-in offline Okapi BM25 hybrid retrieval.
+- **Senior SolidWorks Mentor & Equation-Driven Advisor (`sw_cad_ai.advisor.advisor`):** Implemented `consult_design_guide()`, `finalize_design_plan()`, and `adjust_design_equations()` supporting `mode="engineering"` and `mode="quick"`, plain-language reframing with loose relatable size anchors on `"I don't know"`/`"no idea"`, non-blocking `assumed_default` progression on `"you decide"`, datum-first Equation-Driven SolidWorks Build Blueprints, topological AST equation scaling (`"scale 1.5x"` / variable overrides without rebuilding), and optional Gemini Flash synthesis with deterministic offline fallback.
+- **MCP Surface (`sw_cad_ai.mcp_server.server`):** Added 4 new tools (`ingest_knowledge_folder`, `consult_design_guide`, `finalize_design_plan`, `adjust_design_equations` — 10 total tools) plus the `senior_solidworks_mentor` MCP prompt steering clients through the Ask -> Explain/Reframe -> Equation-Driven Build -> Audit loop.
+- **Verification & Hygiene:** Added `tests/test_rag_advisor.py` and updated `.gitignore` for `.env`, `knowledge/user_books/`, and `*.duckdb`.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

@@ -1,12 +1,14 @@
 """Senior Mechanical CAD AI and SolidWorks MCP neuro-symbolic package."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
+    "advisor",
     "auditor",
     "bridge",
     "intent",
+    "knowledge",
     "mcp_server",
     "solvers",
 ]
