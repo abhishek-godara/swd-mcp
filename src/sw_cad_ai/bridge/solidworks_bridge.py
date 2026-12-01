@@ -30,6 +30,7 @@ _LENGTH_UNIT_MAP: dict[int, str] = {
 }
 
 _SW_STEP_AP_PREF = 203  # swUserPreferenceIntegerValue_e.swStepAP
+_MK_E_UNAVAILABLE = -2147221021  # 0x800401E3: COM ROT Operation unavailable
 
 
 class BridgeStatus(StrEnum):
@@ -90,13 +91,35 @@ def _default_is_sldworks_running() -> bool:
         return False
 
 
-def _default_connect_com() -> Any:
+def _is_rot_unavailable_error(exc: BaseException) -> bool:
+    """Return True when exc is COM MK_E_UNAVAILABLE (-2147221021 / 0x800401E3)."""
+    if getattr(exc, "hresult", None) == _MK_E_UNAVAILABLE:
+        return True
+    if exc.args and exc.args[0] == _MK_E_UNAVAILABLE:
+        return True
+    return False
+
+
+def _default_connect_com(
+    process_checker: Callable[[], bool] | None = None,
+) -> Any:
     """Attach to an already-running SolidWorks COM instance (never spawns one)."""
+    is_running = (process_checker or _default_is_sldworks_running)()
+    if not is_running:
+        raise RuntimeError(
+            "SLDWORKS.exe is not running; refusing COM GetActiveObject/Dispatch."
+        )
+
     import pythoncom  # type: ignore[import-not-found]
     import win32com.client  # type: ignore[import-not-found]
 
     pythoncom.CoInitialize()
-    return win32com.client.GetActiveObject("SldWorks.Application")
+    try:
+        return win32com.client.GetActiveObject("SldWorks.Application")
+    except Exception as exc:
+        if _is_rot_unavailable_error(exc):
+            return win32com.client.Dispatch("SldWorks.Application")
+        raise
 
 
 def _call_or_attr(obj: Any, attr_name: str) -> Any:
@@ -133,7 +156,9 @@ class SolidWorksBridge:
         com_connector: Callable[[], Any] | None = None,
     ) -> None:
         self._process_checker = process_checker or _default_is_sldworks_running
-        self._com_connector = com_connector or _default_connect_com
+        self._com_connector = com_connector or (
+            lambda: _default_connect_com(process_checker=self._process_checker)
+        )
 
     def is_sldworks_running(self) -> bool:
         """Return True iff SLDWORKS.exe is detected as running."""

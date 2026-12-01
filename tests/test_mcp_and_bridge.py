@@ -5,7 +5,10 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from sw_cad_ai.bridge import BridgeStatus, SolidWorksBridge
+from sw_cad_ai.bridge.solidworks_bridge import _default_connect_com
 from sw_cad_ai.mcp_server import create_server
 from sw_cad_ai.solvers import PE_DISCLAIMER_BANNER
 
@@ -234,3 +237,109 @@ def test_mcp_server_exposes_5_tools_and_runs_end_to_end(tmp_path: Path) -> None:
     assert sw_res["status"] in {"ok", "unavailable", "blocked"}
     if sw_res["status"] != "ok":
         assert sw_res["whats_wrong_count"] is None
+
+
+def test_default_connect_com_rot_fallback_and_fail_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import pythoncom
+    import pywintypes
+    import win32com.client
+
+    dispatch_calls: list[str] = []
+    get_active_calls: list[str] = []
+
+    monkeypatch.setattr(pythoncom, "CoInitialize", lambda: None)
+
+    # 1. Process NOT running -> refuses GetActiveObject / Dispatch completely
+    def unexpected_call(prog_id: str):
+        raise AssertionError(f"Should not call COM when SLDWORKS.exe is not running: {prog_id}")
+
+    monkeypatch.setattr(win32com.client, "GetActiveObject", unexpected_call)
+    monkeypatch.setattr(win32com.client, "Dispatch", unexpected_call)
+    with pytest.raises(RuntimeError, match="not running"):
+        _default_connect_com(process_checker=lambda: False)
+
+    # 2. Running + GetActiveObject raises COM ROT error (-2147221021) -> falls back to Dispatch
+    fake_doc = SimpleNamespace(
+        GetTitle=lambda: "Bracket.SLDPRT",
+        GetPathName=lambda: r"D:\CAD\Bracket.SLDPRT",
+        GetType=lambda: 1,
+        LengthUnit=0,
+        ConfigurationManager=SimpleNamespace(
+            ActiveConfiguration=SimpleNamespace(Name="Default")
+        ),
+        Extension=SimpleNamespace(GetWhatsWrong=lambda: ([], [], [])),
+    )
+    fake_sw_app = SimpleNamespace(ActiveDoc=fake_doc)
+
+    def rot_miss(prog_id: str):
+        get_active_calls.append(prog_id)
+        raise pywintypes.com_error(-2147221021, "Operation unavailable", None, None)
+
+    def fake_dispatch(prog_id: str):
+        dispatch_calls.append(prog_id)
+        return fake_sw_app
+
+    monkeypatch.setattr(win32com.client, "GetActiveObject", rot_miss)
+    monkeypatch.setattr(win32com.client, "Dispatch", fake_dispatch)
+
+    bridge = SolidWorksBridge(process_checker=lambda: True)
+    insp = bridge.inspect_active_document()
+    assert insp.status == BridgeStatus.OK
+    assert insp.connected is True
+    assert insp.title == "Bracket.SLDPRT"
+    assert insp.whats_wrong_count == 0
+    assert get_active_calls == ["SldWorks.Application"]
+    assert dispatch_calls == ["SldWorks.Application"]
+
+    # 3. ROT fallback still remains strictly fail-closed on missing ActiveDoc or GetWhatsWrong failure
+    monkeypatch.setattr(
+        win32com.client,
+        "Dispatch",
+        lambda _prog_id: SimpleNamespace(ActiveDoc=None),
+    )
+    blocked_no_doc = bridge.inspect_active_document()
+    assert blocked_no_doc.status == BridgeStatus.BLOCKED
+    assert blocked_no_doc.connected is True
+    assert blocked_no_doc.whats_wrong_count is None
+
+    class BrokenExt:
+        def GetWhatsWrong(self):
+            raise RuntimeError("GetWhatsWrong failed")
+
+    monkeypatch.setattr(
+        win32com.client,
+        "Dispatch",
+        lambda _prog_id: SimpleNamespace(
+            ActiveDoc=SimpleNamespace(
+                GetTitle=lambda: "Bad.SLDPRT",
+                GetPathName=lambda: "",
+                GetType=lambda: 1,
+                LengthUnit=0,
+                ConfigurationManager=SimpleNamespace(
+                    ActiveConfiguration=SimpleNamespace(Name="Default")
+                ),
+                Extension=BrokenExt(),
+            )
+        ),
+    )
+    blocked_ww = bridge.inspect_active_document()
+    assert blocked_ww.status == BridgeStatus.BLOCKED
+    assert blocked_ww.whats_wrong_count is None
+
+    # 4. Non-ROT COM error must NOT fall back to Dispatch
+    dispatch_calls_non_rot: list[str] = []
+
+    def access_denied(_prog_id: str):
+        raise pywintypes.com_error(-2147024891, "Access is denied", None, None)
+
+    monkeypatch.setattr(win32com.client, "GetActiveObject", access_denied)
+    monkeypatch.setattr(
+        win32com.client,
+        "Dispatch",
+        lambda prog_id: dispatch_calls_non_rot.append(prog_id),
+    )
+    unavail = bridge.inspect_active_document()
+    assert unavail.status == BridgeStatus.UNAVAILABLE
+    assert unavail.connected is False
+    assert unavail.whats_wrong_count is None
+    assert dispatch_calls_non_rot == []
