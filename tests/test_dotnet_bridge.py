@@ -236,3 +236,64 @@ def test_dotnet_backend_roundtrip_mock_http_and_mcp_toggle(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_dotnet_bridge_forwards_fourbar_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured_posts: list[dict] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            captured_posts.append(body)
+            extra = {"constrained_status": 3, "is_fully_defined": True} if body["action"] == "sketch_defined_link" else {}
+            payload = json.dumps(
+                {
+                    "status": "ok",
+                    "action": body["action"],
+                    "sldworks_running": True,
+                    "connected": True,
+                    "data": extra,
+                    "whats_wrong_before": 0,
+                    "whats_wrong_after": 0,
+                    "new_whats_wrong_items": [],
+                    "rolled_back": False,
+                    "message": "ok",
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+    port = _free_port()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        dn = DotNetSolidWorksBridge(base_url=f"http://127.0.0.1:{port}")
+        executor = SolidWorksExecutor(backend="dotnet", dotnet_bridge=dn)
+
+        r1 = executor.execute("sketch_defined_link", {"L_mm": 120.0, "W_mm": 16.0, "hole_dia_mm": 8.0})
+        assert r1.status == "ok"
+        assert r1.data["constrained_status"] == 3
+
+        r2 = executor.execute(
+            "add_mate_by_ray",
+            {
+                "mate_type": "coincident",
+                "ray1_pos_mm": [-40, 0, 2],
+                "ray1_dir": [0, 0, 1],
+                "ray2_pos_mm": [60, 0, 25],
+                "ray2_dir": [0, 0, -1],
+            },
+        )
+        assert r2.status == "ok"
+        assert [p["action"] for p in captured_posts] == ["sketch_defined_link", "add_mate_by_ray"]
+    finally:
+        srv.shutdown()
+        srv.server_close()

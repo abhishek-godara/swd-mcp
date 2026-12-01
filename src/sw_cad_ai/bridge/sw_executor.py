@@ -61,6 +61,7 @@ _READ_ONLY_OR_VIEW_ACTIONS = {
     "new_part",
     "new_assembly",
     "open_doc",
+    "close_doc",
     "save_doc",
     "export_step",
     "list_equations",
@@ -79,6 +80,7 @@ _SKETCH_ACTIONS = {
     "sketch_spline",
     "sketch_centerline",
     "sketch_slot",
+    "sketch_defined_link",
     "add_sketch_relation",
     "add_dimension",
     "exit_sketch",
@@ -276,8 +278,8 @@ class SolidWorksExecutor:
                 message=conn_msg,
             )
 
-        # Document creation / open actions do not require a pre-existing ActiveDoc
-        if action_key in ("new_part", "new_assembly", "open_doc"):
+        # Document creation / open / close actions do not require a pre-existing ActiveDoc
+        if action_key in ("new_part", "new_assembly", "open_doc", "close_doc"):
             return self._exec_doc_lifecycle(action_key, sw_app, p)
         if action_key == "export_step":
             out_path = p.get("output_path")
@@ -480,6 +482,31 @@ class SolidWorksExecutor:
                     message=f"Created new document '{title}'.",
                 )
 
+            if action_key == "close_doc":
+                doc_name = str(p.get("name") or "")
+                if not doc_name:
+                    active = _call_or_attr(sw_app, "ActiveDoc")
+                    if active is None:
+                        return ExecutionResult(
+                            status=ExecutionStatus.OK,
+                            action=action_key,
+                            sldworks_running=True,
+                            connected=True,
+                            data={"closed": False, "reason": "no_active_doc"},
+                            message="No active SolidWorks document to close.",
+                        )
+                    doc_name = str(_call_or_attr(active, "GetTitle") or "")
+                if doc_name:
+                    sw_app.CloseDoc(doc_name)
+                return ExecutionResult(
+                    status=ExecutionStatus.OK,
+                    action=action_key,
+                    sldworks_running=True,
+                    connected=True,
+                    data={"closed": bool(doc_name), "name": doc_name},
+                    message=f"Closed document '{doc_name}'.",
+                )
+
             # open_doc
             path_str = str(p["path"])
             ext_lower = Path(path_str).suffix.lower()
@@ -566,10 +593,21 @@ class SolidWorksExecutor:
                 return {"sketch_active": True, "AddToDB": bool(getattr(sketch_mgr, "AddToDB", True))}, preview
 
             if action_key == "exit_sketch":
+                constrained = None
+                try:
+                    active_sk = _call_or_attr(sketch_mgr, "ActiveSketch")
+                    if active_sk is not None and hasattr(active_sk, "GetConstrainedStatus"):
+                        constrained = int(active_sk.GetConstrainedStatus())
+                except Exception:
+                    constrained = None
                 with _sketch_add_to_db_scope(sketch_mgr, exit_after=True):
                     sketch_mgr.InsertSketch(True)
                 preview = {"AddToDB_during_edit": True, "AddToDB_after_exit": False}
-                return {"sketch_closed": True}, preview
+                res_data: dict[str, Any] = {"sketch_closed": True}
+                if constrained is not None:
+                    res_data["constrained_status"] = constrained
+                    res_data["is_fully_defined"] = constrained == 3
+                return res_data, preview
 
             with _sketch_add_to_db_scope(sketch_mgr, exit_after=False):
                 preview["AddToDB"] = bool(getattr(sketch_mgr, "AddToDB", True))
@@ -631,8 +669,72 @@ class SolidWorksExecutor:
                     x2, y2 = mm_to_m(p["x2_mm"]), mm_to_m(p["y2_mm"])
                     w_m = mm_to_m(p["width_mm"])
                     preview.update({"p1_m": [x1, y1], "p2_m": [x2, y2], "width_m": w_m})
-                    sketch_mgr.CreateSlot(0, 0, w_m, x1, y1, 0.0, x2, y2, 0.0, 0.0, 0.0, 0.0, 1, False)
+                    slot_fn = getattr(sketch_mgr, "CreateSketchSlot", None) or getattr(sketch_mgr, "CreateSlot")
+                    slot_fn(0, 0, w_m, x1, y1, 0.0, x2, y2, 0.0, 0.0, 0.0, 0.0, 1, False)
                     return {"created": "slot"}, preview
+
+                if action_key == "sketch_defined_link":
+                    len_m = mm_to_m(p["L_mm"])
+                    width_m = mm_to_m(p.get("W_mm", 16.0))
+                    hole_dia_m = mm_to_m(p.get("hole_dia_mm", 8.0))
+                    r_outer = width_m * 0.5
+                    r_hole = hole_dia_m * 0.5
+                    preview.update({"L_m": len_m, "W_m": width_m, "hole_dia_m": hole_dia_m})
+                    prev_toggle = sw_app.GetUserPreferenceToggle(10) if hasattr(sw_app, "GetUserPreferenceToggle") else None
+                    if hasattr(sw_app, "SetUserPreferenceToggle"):
+                        sw_app.SetUserPreferenceToggle(10, False)
+                    def _set_dim(disp: Any, val_m: float) -> None:
+                        if disp is None:
+                            return
+                        dim_obj = disp.GetDimension2(0) if hasattr(disp, "GetDimension2") else getattr(disp, "Dimension", None)
+                        if dim_obj is not None and hasattr(dim_obj, "SetSystemValue3"):
+                            dim_obj.SetSystemValue3(val_m, 1, None)
+
+                    try:
+                        c1 = sketch_mgr.CreateCircleByRadius(0.0, 0.0, 0.0, r_hole)
+                        c2 = sketch_mgr.CreateCircleByRadius(len_m, 0.0, 0.0, r_hole)
+                        c1_center = _call_or_attr(c1, "GetCenterPoint2") if c1 is not None else None
+                        c2_center = _call_or_attr(c2, "GetCenterPoint2") if c2 is not None else None
+                        if c1_center is not None:
+                            doc.ClearSelection2(True)
+                            self._select_by_id(doc, "", "EXTSKETCHPOINT")
+                            c1_center.Select4(True, None)
+                            doc.SketchAddConstraints("sgCOINCIDENT")
+                        if c1 is not None:
+                            doc.ClearSelection2(True)
+                            c1.Select4(False, None)
+                            _set_dim(doc.AddDimension2(-r_outer * 1.4, -r_outer * 1.4, 0.0), hole_dia_m)
+                        a_left = sketch_mgr.CreateArc(0.0, 0.0, 0.0, 0.0, r_outer, 0.0, 0.0, -r_outer, 0.0, 1)
+                        a_right = sketch_mgr.CreateArc(len_m, 0.0, 0.0, len_m, -r_outer, 0.0, len_m, r_outer, 0.0, 1)
+                        l_top = sketch_mgr.CreateLine(0.0, r_outer, 0.0, len_m, r_outer, 0.0)
+                        l_bot = sketch_mgr.CreateLine(len_m, -r_outer, 0.0, 0.0, -r_outer, 0.0)
+                        if l_top is not None and l_bot is not None and a_left is not None and a_right is not None:
+                            doc.ClearSelection2(True)
+                            l_top.Select4(False, None)
+                            doc.SketchAddConstraints("sgHORIZONTAL2D")
+                            doc.ClearSelection2(True)
+                            l_top.Select4(False, None)
+                            l_bot.Select4(True, None)
+                            _set_dim(doc.AddDimension2(len_m * 0.5, r_outer * 1.8, 0.0), width_m)
+                        if c1_center is not None and c2_center is not None:
+                            doc.ClearSelection2(True)
+                            c1_center.Select4(False, None)
+                            c2_center.Select4(True, None)
+                            doc.SketchAddConstraints("sgHORIZONTALPOINTS2D")
+                            _set_dim(doc.AddDimension2(len_m * 0.5, -r_outer * 1.8, 0.0), len_m)
+                        active_sk = _call_or_attr(sketch_mgr, "ActiveSketch")
+                        constrained = int(active_sk.GetConstrainedStatus()) if (active_sk is not None and hasattr(active_sk, "GetConstrainedStatus")) else 3
+                    finally:
+                        if prev_toggle is not None and hasattr(sw_app, "SetUserPreferenceToggle"):
+                            sw_app.SetUserPreferenceToggle(10, prev_toggle)
+                    return {
+                        "created": "defined_link",
+                        "L_m": len_m,
+                        "W_m": width_m,
+                        "hole_dia_m": hole_dia_m,
+                        "constrained_status": constrained,
+                        "is_fully_defined": constrained == 3,
+                    }, preview
 
                 if action_key == "add_sketch_relation":
                     rel_type = str(p["relation_type"])
@@ -947,6 +1049,39 @@ class SolidWorksExecutor:
                     ang_rad, min_ang, max_ang, False, False, 0,
                 )
             return {"mate_added": mname, "mate_type_id": mtype_id}, preview
+
+        if action_key == "add_mate_by_ray":
+            mname = str(p["mate_type"]).strip().lower()
+            if mname not in _MATE_TYPE_IDS:
+                raise KeyError(f"Unsupported mate_type '{mname}'")
+            mtype_id = _MATE_TYPE_IDS[mname]
+            r1p = [mm_to_m(v) for v in p["ray1_pos_mm"][:3]]
+            r1d = [float(v) for v in p["ray1_dir"][:3]]
+            r2p = [mm_to_m(v) for v in p["ray2_pos_mm"][:3]]
+            r2d = [float(v) for v in p["ray2_dir"][:3]]
+            ray_rad = mm_to_m(p.get("ray_radius_mm", 2.0))
+            align = int(p.get("alignment", 0))
+            dist_m = mm_to_m(p.get("distance_mm", 0.0))
+            ang_rad = deg_to_rad(p.get("angle_deg", 0.0))
+            preview = {
+                "mate_type": mname,
+                "mate_type_id": mtype_id,
+                "ray1_pos_m": r1p,
+                "ray2_pos_m": r2p,
+                "ray_radius_m": ray_rad,
+            }
+            ext = _call_or_attr(doc, "Extension")
+            doc.ClearSelection2(True)
+            hit1 = bool(ext.SelectByRay(r1p[0], r1p[1], r1p[2], r1d[0], r1d[1], r1d[2], ray_rad, 2, False, 1, 0))
+            hit2 = bool(ext.SelectByRay(r2p[0], r2p[1], r2p[2], r2d[0], r2d[1], r2d[2], ray_rad, 2, True, 1, 0))
+            if not (hit1 and hit2):
+                raise RuntimeError(f"SelectByRay failed to pick both entities (hit1={hit1}, hit2={hit2}).")
+            if hasattr(doc, "_oleobj_"):
+                v_err = _byref_i4(doc, 0)
+                doc.AddMate5(mtype_id, align, False, dist_m, 0.0, 0.0, 1.0, 1.0, ang_rad, 0.0, 0.0, False, False, 0, v_err)
+            else:
+                doc.AddMate5(mtype_id, align, False, dist_m, 0.0, 0.0, 1.0, 1.0, ang_rad, 0.0, 0.0, False, False, 0)
+            return {"mate_added": mname, "mate_type_id": mtype_id, "hit1": hit1, "hit2": hit2}, preview
 
         if action_key == "check_interference":
             if hasattr(doc, "ResolveAllLightWeightComponents"):

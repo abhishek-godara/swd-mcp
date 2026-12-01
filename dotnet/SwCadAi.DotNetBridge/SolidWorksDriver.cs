@@ -670,6 +670,29 @@ public sealed class SolidWorksDriver : IDisposable
                 0, 0, new(), false, dialogs, $"Created '{created.GetTitle()}' in PID {_boundPid}.");
         }
 
+        if (action == "close_doc")
+        {
+            string? closeName = GetString(p, "name");
+            if (string.IsNullOrWhiteSpace(closeName))
+            {
+                if (swApp.ActiveDoc is IModelDoc2 activeToClose)
+                {
+                    closeName = activeToClose.GetTitle();
+                }
+            }
+            if (string.IsNullOrWhiteSpace(closeName))
+            {
+                return new BridgeExecutionResponse(
+                    "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new() { ["closed"] = false }, null, null, new(), false, dialogs, "No open document to close.");
+            }
+            swApp.CloseDoc(closeName);
+            return new BridgeExecutionResponse(
+                "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new() { ["closed"] = true, ["title"] = closeName },
+                null, null, new(), false, dialogs, $"Closed '{closeName}'.");
+        }
+
         if (swApp.ActiveDoc is not IModelDoc2 doc)
         {
             return new BridgeExecutionResponse(
@@ -746,6 +769,22 @@ public sealed class SolidWorksDriver : IDisposable
             case "rebuild":
                 return new() { ["rebuilt"] = doc.ForceRebuild3(GetBool(p, "top_only", false)) };
 
+            case "save_doc":
+            {
+                string? savePath = GetString(p, "path");
+                int errs = 0, warns = 0;
+                bool saved;
+                if (!string.IsNullOrWhiteSpace(savePath))
+                {
+                    string full = Path.GetFullPath(savePath);
+                    Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+                    saved = ext.SaveAs3(full, 0, (int)swSaveAsOptions_e.swSaveAsOptions_Silent, null, null, ref errs, ref warns);
+                    return new() { ["saved"] = saved, ["path"] = full, ["errors"] = errs, ["warnings"] = warns };
+                }
+                saved = doc.Save3((int)swSaveAsOptions_e.swSaveAsOptions_Silent, ref errs, ref warns);
+                return new() { ["saved"] = saved, ["path"] = doc.GetPathName(), ["errors"] = errs, ["warnings"] = warns };
+            }
+
             case "export_step":
             {
                 string outPath = Path.GetFullPath(RequireString(p, "output_path"));
@@ -776,10 +815,174 @@ public sealed class SolidWorksDriver : IDisposable
             }
 
             case "exit_sketch":
+            {
+                int constrainedStatus = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
                 sk.AddToDB = true;
                 sk.InsertSketch(true);
                 sk.AddToDB = false;
-                return new() { ["sketch_closed"] = true };
+                return new()
+                {
+                    ["sketch_closed"] = true,
+                    ["constrained_status"] = constrainedStatus,
+                    ["is_fully_defined"] = constrainedStatus == (int)swConstrainedStatus_e.swFullyConstrained,
+                };
+            }
+
+            case "sketch_slot":
+            {
+                sk.AddToDB = true;
+                double x1 = GetDouble(p, "x1_mm") * MmToM, y1 = GetDouble(p, "y1_mm") * MmToM;
+                double x2 = GetDouble(p, "x2_mm") * MmToM, y2 = GetDouble(p, "y2_mm") * MmToM;
+                double w = GetDouble(p, "width_mm") * MmToM;
+                bool addDim = GetBool(p, "add_dimension", true);
+                bool prevToggle = swApp.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
+                swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
+                try
+                {
+                    sk.CreateSketchSlot(0, 0, w, x1, y1, 0, x2, y2, 0, 0, 0, 0, 1, addDim);
+                }
+                finally
+                {
+                    swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevToggle);
+                }
+                return new() { ["created"] = "slot", ["width_m"] = w };
+            }
+
+            case "add_sketch_relation":
+            {
+                sk.AddToDB = true;
+                string rel = RequireString(p, "relation_type");
+                doc.SketchAddConstraints(rel);
+                return new() { ["relation_added"] = rel };
+            }
+
+            case "add_dimension":
+            {
+                sk.AddToDB = true;
+                double valM = GetDouble(p, "value_mm") * MmToM;
+                double xm = GetDouble(p, "x_mm", 10.0) * MmToM;
+                double ym = GetDouble(p, "y_mm", 10.0) * MmToM;
+                AddDrivingDimension(swApp, doc, xm, ym, valM);
+                return new() { ["dimension_value_m"] = valM };
+            }
+
+            case "sketch_defined_link":
+            {
+                double lenM = GetDouble(p, "L_mm") * MmToM;
+                double widthM = GetDouble(p, "W_mm") * MmToM;
+                double holeDiaM = GetDouble(p, "hole_dia_mm") * MmToM;
+                double rOuter = widthM * 0.5;
+                double rHole = holeDiaM * 0.5;
+                string plane = GetString(p, "plane_name") ?? "Front Plane";
+                bool autoSketch = GetBool(p, "auto_sketch", true);
+
+                if (autoSketch && sk.ActiveSketch is null)
+                {
+                    ext.SelectByID2(plane, "PLANE", 0, 0, 0, false, 0, null, 0);
+                    sk.AddToDB = true;
+                    sk.InsertSketch(true);
+                }
+
+                sk.AddToDB = true;
+                bool prevToggle = swApp.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
+                swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
+                try
+                {
+                    // 1. Two pin bore circles at (0,0) and (L,0)
+                    var c1 = (ISketchArc)sk.CreateCircleByRadius(0, 0, 0, rHole);
+                    var c1Center = (ISketchPoint)c1.GetCenterPoint2();
+                    var c2 = (ISketchArc)sk.CreateCircleByRadius(lenM, 0, 0, rHole);
+                    var c2Center = (ISketchPoint)c2.GetCenterPoint2();
+
+                    // Anchor c1Center to Origin
+                    doc.ClearSelection2(true);
+                    c1Center.Select4(false, null);
+                    bool origSel = ext.SelectByID2("Point1@Origin", "EXTSKETCHPOINT", 0, 0, 0, true, 0, null, 0);
+                    if (!origSel)
+                    {
+                        origSel = ext.SelectByID2("", "EXTSKETCHPOINT", 0, 0, 0, true, 0, null, 0);
+                    }
+                    if (origSel)
+                    {
+                        doc.SketchAddConstraints("sgCOINCIDENT");
+                    }
+                    else
+                    {
+                        doc.ClearSelection2(true);
+                        c1Center.Select4(false, null);
+                        doc.SketchAddConstraints("sgFIXED");
+                    }
+
+                    // Pin 1 diameter dimension
+                    doc.ClearSelection2(true);
+                    ((ISketchSegment)c1).Select4(false, null);
+                    AddDrivingDimension(swApp, doc, -rOuter * 1.4, -rOuter * 1.4, holeDiaM);
+
+                    // Pin 2 horizontal with Pin 1, equal diameter, center-to-center length L_mm
+                    doc.ClearSelection2(true);
+                    c1Center.Select4(false, null);
+                    c2Center.Select4(true, null);
+                    doc.SketchAddConstraints("sgHORIZONTALPOINTS2D");
+
+                    doc.ClearSelection2(true);
+                    ((ISketchSegment)c1).Select4(false, null);
+                    ((ISketchSegment)c2).Select4(true, null);
+                    doc.SketchAddConstraints("sgEQUAL");
+
+                    doc.ClearSelection2(true);
+                    c1Center.Select4(false, null);
+                    c2Center.Select4(true, null);
+                    AddDrivingDimension(swApp, doc, lenM * 0.5, -rOuter * 1.8, lenM);
+
+                    // 2. Outer rounded-end boundary: 2 tangent end arcs + 2 horizontal lines
+                    var aLeft = (ISketchArc)sk.CreateArc(0, 0, 0, 0, rOuter, 0, 0, -rOuter, 0, 1);
+                    var aRight = (ISketchArc)sk.CreateArc(lenM, 0, 0, lenM, -rOuter, 0, lenM, rOuter, 0, 1);
+                    var lTop = (ISketchLine)sk.CreateLine(0, rOuter, 0, lenM, rOuter, 0);
+                    var lBot = (ISketchLine)sk.CreateLine(lenM, -rOuter, 0, 0, -rOuter, 0);
+
+                    // Coincident arc centers to pin centers
+                    CoincidentPoints(doc, (ISketchPoint)aLeft.GetCenterPoint2(), c1Center);
+                    CoincidentPoints(doc, (ISketchPoint)aRight.GetCenterPoint2(), c2Center);
+
+                    // Coincident all 4 arc-line junction vertices
+                    CoincidentPoints(doc, lTop.GetStartPoint2(), aLeft.GetStartPoint2());
+                    CoincidentPoints(doc, lTop.GetEndPoint2(), aRight.GetEndPoint2());
+                    CoincidentPoints(doc, lBot.GetStartPoint2(), aRight.GetStartPoint2());
+                    CoincidentPoints(doc, lBot.GetEndPoint2(), aLeft.GetEndPoint2());
+
+                    // Horizontal top edge + tangent joints
+                    doc.ClearSelection2(true);
+                    ((ISketchSegment)lTop).Select4(false, null);
+                    doc.SketchAddConstraints("sgHORIZONTAL2D");
+
+                    TangentSegs(doc, (ISketchSegment)lTop, (ISketchSegment)aLeft);
+                    TangentSegs(doc, (ISketchSegment)lTop, (ISketchSegment)aRight);
+                    TangentSegs(doc, (ISketchSegment)lBot, (ISketchSegment)aRight);
+                    TangentSegs(doc, (ISketchSegment)lBot, (ISketchSegment)aLeft);
+
+                    // Width dimension W_mm across lTop and lBot
+                    doc.ClearSelection2(true);
+                    ((ISketchSegment)lTop).Select4(false, null);
+                    ((ISketchSegment)lBot).Select4(true, null);
+                    AddDrivingDimension(swApp, doc, lenM * 0.5, rOuter * 1.8, widthM);
+                    doc.ClearSelection2(true);
+                }
+                finally
+                {
+                    swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevToggle);
+                }
+
+                int constrained = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
+                return new()
+                {
+                    ["created"] = "defined_link",
+                    ["L_m"] = lenM,
+                    ["W_m"] = widthM,
+                    ["hole_dia_m"] = holeDiaM,
+                    ["constrained_status"] = constrained,
+                    ["is_fully_defined"] = constrained == (int)swConstrainedStatus_e.swFullyConstrained,
+                };
+            }
 
             case "sketch_rectangle":
             {
@@ -929,6 +1132,54 @@ public sealed class SolidWorksDriver : IDisposable
                 return new() { ["count"] = cnt, ["equations"] = list };
             }
 
+            case "insert_component":
+            {
+                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("insert_component requires active ASSEMBLY.");
+                string cpath = Path.GetFullPath(RequireString(p, "component_path"));
+                double xm = GetDouble(p, "x_mm", 0) * MmToM;
+                double ym = GetDouble(p, "y_mm", 0) * MmToM;
+                double zm = GetDouble(p, "z_mm", 0) * MmToM;
+                int ctype = cpath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)
+                    ? (int)swDocumentTypes_e.swDocASSEMBLY
+                    : (int)swDocumentTypes_e.swDocPART;
+                int openErr = 0, openWarn = 0;
+                swApp.OpenDoc6(cpath, ctype, (int)swOpenDocOptions_e.swOpenDocOptions_Silent, "", ref openErr, ref openWarn);
+                // Re-activate target assembly before AddComponent5 in case OpenDoc6 shifted focus
+                int actErr = 0;
+                swApp.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref actErr);
+                IComponent2? comp = asm.AddComponent5(cpath, (int)swAddComponentConfigOptions_e.swAddComponentConfigOptions_CurrentSelectedConfig, "", false, "", xm, ym, zm);
+                if (comp is null) throw new InvalidOperationException($"AddComponent5 returned null for '{cpath}'.");
+                return new() { ["component_name"] = comp.Name2, ["origin_m"] = new[] { xm, ym, zm } };
+            }
+
+            case "set_component_fixed":
+            {
+                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("set_component_fixed requires active ASSEMBLY.");
+                string cname = RequireString(p, "component_name");
+                bool isFixed = GetBool(p, "fixed", true);
+                doc.ClearSelection2(true);
+                bool sel = ext.SelectByID2(cname, "COMPONENT", 0, 0, 0, false, 0, null, 0);
+                if (!sel)
+                {
+                    // Try full qualified component path match via GetComponents
+                    if (asm.GetComponents(false) is Array compArr)
+                    {
+                        foreach (object? item in compArr)
+                        {
+                            if (item is IComponent2 c && (c.Name2 == cname || c.Name2.EndsWith($"/{cname}", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                sel = c.Select4(false, null, false);
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!sel) throw new InvalidOperationException($"Component '{cname}' could not be selected.");
+                if (isFixed) asm.FixComponent(); else asm.UnfixComponent();
+                doc.ClearSelection2(true);
+                return new() { ["component_name"] = cname, ["fixed"] = isFixed };
+            }
+
             case "add_mate":
             {
                 if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("add_mate requires active ASSEMBLY.");
@@ -944,7 +1195,39 @@ public sealed class SolidWorksDriver : IDisposable
                 double gA = GetDouble(p, "gear_ratio_a", 1.0);
                 double gB = GetDouble(p, "gear_ratio_b", 1.0);
                 asm.AddMate5(mId, align, false, distM, minM, maxM, gA, gB, angRad, minAng, maxAng, false, false, 0, out int err);
+                doc.ForceRebuild3(false);
                 return new() { ["mate_added"] = mName, ["error_status"] = err };
+            }
+
+            case "add_mate_by_ray":
+            {
+                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("add_mate_by_ray requires active ASSEMBLY.");
+                string mName = RequireString(p, "mate_type");
+                if (!MateTypeIds.TryGetValue(mName, out int mId)) throw new ArgumentException($"Unsupported mate_type '{mName}'.");
+                double[] r1o = GetDoubleArray3(p, "ray1_origin_mm");
+                double[] r1d = GetDoubleArray3(p, "ray1_dir");
+                double[] r2o = GetDoubleArray3(p, "ray2_origin_mm");
+                double[] r2d = GetDoubleArray3(p, "ray2_dir");
+                double rayRadM = GetDouble(p, "ray_radius_mm", 1.0) * MmToM;
+                int typeWanted = GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES);
+                int align = GetInt(p, "alignment", 0);
+                double distM = GetDouble(p, "distance_mm", 0) * MmToM;
+                double angRad = GetDouble(p, "angle_deg", 0) * Math.PI / 180.0;
+
+                doc.ClearSelection2(true);
+                bool hit1 = ext.SelectByRay(r1o[0] * MmToM, r1o[1] * MmToM, r1o[2] * MmToM, r1d[0], r1d[1], r1d[2], rayRadM, typeWanted, false, 1, 0);
+                if (!hit1) throw new InvalidOperationException($"SelectByRay #1 missed target face at ({r1o[0]}, {r1o[1]}, {r1o[2]}) mm dir ({r1d[0]}, {r1d[1]}, {r1d[2]}).");
+                bool hit2 = ext.SelectByRay(r2o[0] * MmToM, r2o[1] * MmToM, r2o[2] * MmToM, r2d[0], r2d[1], r2d[2], rayRadM, typeWanted, true, 1, 0);
+                if (!hit2) throw new InvalidOperationException($"SelectByRay #2 missed target face at ({r2o[0]}, {r2o[1]}, {r2o[2]}) mm dir ({r2d[0]}, {r2d[1]}, {r2d[2]}).");
+
+                IMate2? mate = asm.AddMate5(mId, align, false, distM, 0, 0, 1, 1, angRad, 0, 0, false, false, 0, out int err);
+                doc.ClearSelection2(true);
+                doc.ForceRebuild3(false);
+                if (mate is null || err != 0)
+                {
+                    throw new InvalidOperationException($"AddMate5 ({mName}) failed (mate={(mate is null ? "null" : "ok")}, error_status={err}).");
+                }
+                return new() { ["mate_added"] = mName, ["error_status"] = err, ["hit1"] = hit1, ["hit2"] = hit2 };
             }
 
             case "set_view":
@@ -1146,6 +1429,44 @@ public sealed class SolidWorksDriver : IDisposable
             }
         }
         return result;
+    }
+
+    private static void AddDrivingDimension(ISldWorks swApp, IModelDoc2 doc, double xM, double yM, double valueM)
+    {
+        if (doc.AddDimension2(xM, yM, 0.0) is IDisplayDimension disp)
+        {
+            if (disp.GetDimension2(0) is IDimension dim)
+            {
+                dim.SetSystemValue3(valueM, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
+            }
+        }
+    }
+
+    private static void CoincidentPoints(IModelDoc2 doc, object p1Obj, object p2Obj)
+    {
+        if (p1Obj is not ISketchPoint p1 || p2Obj is not ISketchPoint p2)
+            throw new InvalidOperationException("Expected ISketchPoint instances for sgCOINCIDENT constraint.");
+        doc.ClearSelection2(true);
+        p1.Select4(false, null);
+        p2.Select4(true, null);
+        doc.SketchAddConstraints("sgCOINCIDENT");
+    }
+
+    private static void TangentSegs(IModelDoc2 doc, ISketchSegment s1, ISketchSegment s2)
+    {
+        doc.ClearSelection2(true);
+        s1.Select4(false, null);
+        s2.Select4(true, null);
+        doc.SketchAddConstraints("sgTANGENT");
+    }
+
+    private static double[] GetDoubleArray3(Dictionary<string, JsonElement> p, string key)
+    {
+        if (!p.TryGetValue(key, out var el) || el.ValueKind != JsonValueKind.Array || el.GetArrayLength() < 3)
+        {
+            throw new ArgumentException($"Parameter '{key}' must be a 3-element numeric array [x, y, z].");
+        }
+        return new[] { el[0].GetDouble(), el[1].GetDouble(), el[2].GetDouble() };
     }
 
     private static string RequireString(Dictionary<string, JsonElement> p, string key)

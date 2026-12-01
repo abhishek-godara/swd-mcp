@@ -115,6 +115,15 @@ SOLIDWORKS_ACTION_CATALOG: tuple[SolidWorksActionSpec, ...] = (
         ["Requires ActiveDoc; if unsaved and path omitted, SolidWorks Save3 may prompt."],
     ),
     _act(
+        "close_doc",
+        "document",
+        "Close a named document or the active SolidWorks document cleanly via CloseDoc.",
+        {"name": {"type": "string", "required": False}},
+        "N/A",
+        {"action": "close_doc", "params": {"name": "Link1_Ground.SLDPRT"}},
+        ["Omit name to close ActiveDoc; save beforehand to avoid losing edits."],
+    ),
+    _act(
         "export_step",
         "document",
         "Export active document to STEP AP214/AP242 while restoring swStepAP preference.",
@@ -236,7 +245,7 @@ SOLIDWORKS_ACTION_CATALOG: tuple[SolidWorksActionSpec, ...] = (
     _act(
         "sketch_slot",
         "sketch_2d_3d",
-        "Create a straight slot (CreateSlot) defined by two center points and width.",
+        "Create a straight slot (CreateSketchSlot) defined by two center points and width.",
         {
             "x1_mm": {"type": "number", "required": True},
             "y1_mm": {"type": "number", "required": True},
@@ -247,6 +256,19 @@ SOLIDWORKS_ACTION_CATALOG: tuple[SolidWorksActionSpec, ...] = (
         "mm (auto-converted to m for COM)",
         {"action": "sketch_slot", "params": {"x1_mm": 0, "y1_mm": 0, "x2_mm": 15, "y2_mm": 0, "width_mm": 6.6}},
         ["Use slots instead of round holes when eliminating redundant mate overconstraints."],
+    ),
+    _act(
+        "sketch_defined_link",
+        "sketch_2d_3d",
+        "Create a fully constrained (GetConstrainedStatus == 3) rounded-end link with two pin holes, geometric constraints, and driving dimensions.",
+        {
+            "L_mm": {"type": "number", "required": True},
+            "W_mm": {"type": "number", "required": False, "default": 16.0},
+            "hole_dia_mm": {"type": "number", "required": False, "default": 8.0},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_defined_link", "params": {"L_mm": 120.0, "W_mm": 16.0, "hole_dia_mm": 8.0}},
+        ["Sketch on Front Plane so pin 1 lies at Origin (0,0) and pin 2 at (L_mm,0) along +X; verify constrained_status == 3."],
     ),
     _act(
         "add_sketch_relation",
@@ -633,6 +655,34 @@ SOLIDWORKS_ACTION_CATALOG: tuple[SolidWorksActionSpec, ...] = (
         "mm -> m, deg -> rad",
         {"action": "add_mate", "params": {"mate_type": "concentric", "alignment": 0}},
         ["Pre-select two valid entities (Mark=1); verify Transform2 delta & GetWhatsWrong after AddMate5."],
+    ),
+    _act(
+        "add_mate_by_ray",
+        "assembly_mates",
+        "Select two assembly faces via 3D ray picks (SelectByRay, Mark=1) and apply a mate (AddMate5).",
+        {
+            "mate_type": {"type": "string", "required": True},
+            "ray1_pos_mm": {"type": "array", "required": True},
+            "ray1_dir": {"type": "array", "required": True},
+            "ray2_pos_mm": {"type": "array", "required": True},
+            "ray2_dir": {"type": "array", "required": True},
+            "ray_radius_mm": {"type": "number", "required": False, "default": 2.0},
+            "alignment": {"type": "integer", "required": False, "default": 0},
+            "distance_mm": {"type": "number", "required": False, "default": 0.0},
+            "angle_deg": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm -> m, deg -> rad",
+        {
+            "action": "add_mate_by_ray",
+            "params": {
+                "mate_type": "concentric",
+                "ray1_pos_mm": [-50, 0, 12],
+                "ray1_dir": [1, 0, 0],
+                "ray2_pos_mm": [0, 0, 4],
+                "ray2_dir": [-1, 0, 0],
+            },
+        },
+        ["Aim rays from unoccluded space into target faces and verify error_mate_count == 0 afterward."],
     ),
     _act(
         "check_interference",
