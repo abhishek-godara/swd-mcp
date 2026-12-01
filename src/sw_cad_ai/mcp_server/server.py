@@ -1,10 +1,17 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 6 sw-cad-ai engineering tools."""
+"""MCPServer (mcp 2.x) stdio server exposing the 10 sw-cad-ai engineering tools & mentor prompt."""
 
 from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
+from sw_cad_ai.advisor import (
+    EquationDrivenBlueprint,
+    MentorMode,
+    adjust_design_equations as run_adjust_design_equations,
+    consult_design_guide as run_consult_design_guide,
+    finalize_design_plan as run_finalize_design_plan,
+)
 from sw_cad_ai.auditor import (
     AssemblyBody,
     AssemblyMate,
@@ -20,6 +27,7 @@ from sw_cad_ai.auditor import (
 )
 from sw_cad_ai.bridge import SolidWorksBridge
 from sw_cad_ai.intent import ClarifierEngine, DesignIntentIR
+from sw_cad_ai.knowledge import KnowledgeStore
 from sw_cad_ai.solvers import (
     CncDfmInput,
     CoatingSpec,
@@ -31,7 +39,7 @@ from sw_cad_ai.solvers import (
 
 
 def create_server() -> MCPServer:
-    """Create and configure the sw-cad-ai MCPServer with 6 core tools."""
+    """Create and configure the sw-cad-ai MCPServer with 10 tools and mentor prompt."""
     mcp = MCPServer("sw-cad-ai")
 
     @mcp.tool()
@@ -244,6 +252,120 @@ def create_server() -> MCPServer:
             "report": combined_report.model_dump(),
             "markdown": combined_report.to_markdown(),
         }
+
+    @mcp.tool()
+    def ingest_knowledge_folder(
+        knowledge_dir: str | None = None,
+        db_path: str | None = None,
+        use_embeddings: bool = True,
+        force_reindex: bool = False,
+    ) -> dict[str, Any]:
+        """Ingest .md/.txt/.pdf guides from knowledge/ into DuckDB RAG (Gemini + offline BM25)."""
+        with KnowledgeStore(db_path=db_path) as store:
+            result = store.ingest_folder(
+                knowledge_dir=knowledge_dir,
+                use_embeddings=use_embeddings,
+                force_reindex=force_reindex,
+            )
+            return result.model_dump()
+
+    @mcp.tool()
+    def consult_design_guide(
+        topic: str,
+        user_context: str = "",
+        mode: MentorMode = "engineering",
+        db_path: str | None = None,
+        use_llm: bool = True,
+    ) -> dict[str, Any]:
+        """Consult Senior SolidWorks Mentor & RAG store; reframes 'I don't know' with loose anchors."""
+        with KnowledgeStore(db_path=db_path or ":memory:") as store:
+            result = run_consult_design_guide(
+                topic=topic,
+                user_context=user_context,
+                mode=mode,
+                store=store,
+                use_llm=use_llm,
+            )
+            return result.model_dump()
+
+    @mcp.tool()
+    def finalize_design_plan(
+        design_name: str,
+        requirements_summary: str = "",
+        mode: MentorMode = "engineering",
+        target_process: str | None = None,
+        material: str | None = None,
+        scale_factor: float = 1.0,
+        parameters: dict[str, float] | None = None,
+        delegate_defaults: bool = True,
+        db_path: str | None = None,
+        use_llm: bool = True,
+    ) -> dict[str, Any]:
+        """Generate an Equation-Driven SolidWorks Build Blueprint with Global Variables & datum steps."""
+        with KnowledgeStore(db_path=db_path or ":memory:") as store:
+            blueprint = run_finalize_design_plan(
+                design_name=design_name,
+                requirements_summary=requirements_summary,
+                mode=mode,
+                target_process=target_process,
+                material=material,
+                scale_factor=scale_factor,
+                parameters=parameters,
+                delegate_defaults=delegate_defaults,
+                store=store,
+                use_llm=use_llm,
+            )
+            return blueprint.model_dump()
+
+    @mcp.tool()
+    def adjust_design_equations(
+        blueprint_payload: dict[str, Any],
+        adjustment_instruction: str = "",
+        scale_factor: float | None = None,
+        variable_overrides: dict[str, float] | None = None,
+        snap_standard_hardware: bool = True,
+    ) -> dict[str, Any]:
+        """Scale or tweak SolidWorks Global Variables & Equations without rebuilding from scratch."""
+        blueprint = EquationDrivenBlueprint.model_validate(blueprint_payload)
+        report = run_adjust_design_equations(
+            blueprint=blueprint,
+            adjustment_instruction=adjustment_instruction,
+            scale_factor=scale_factor,
+            variable_overrides=variable_overrides,
+            snap_standard_hardware=snap_standard_hardware,
+        )
+        return report.model_dump()
+
+    @mcp.prompt(
+        name="senior_solidworks_mentor",
+        title="Senior SolidWorks Mentor",
+        description=(
+            "Guides CAD agents through the Ask -> Explain/Reframe -> Equation-Driven Build -> Audit "
+            "mentorship workflow with graceful handling of uncertain users."
+        ),
+    )
+    def senior_solidworks_mentor(
+        goal: str = "mechanical design",
+        mode: MentorMode = "engineering",
+    ) -> str:
+        """Return structured Senior SolidWorks Mentor instructions for any MCP client."""
+        return (
+            f"You are a Senior SolidWorks Mentor operating in '{mode}' mode for: {goal}.\n"
+            "Follow this 4-stage loop strictly:\n"
+            "1. ASK & GROUND: Call `consult_design_guide(topic=..., user_context=..., mode=...)` "
+            "(and `clarify_design_intent` when formal EARS specs are present) to ground your advice in "
+            "the DuckDB RAG knowledge base.\n"
+            "2. EXPLAIN & REFRAME (Never Stall): If the user says 'I don't know', 'no idea', or asks "
+            "what size to pick, explain the physical tradeoff simply and offer 3 loose, relatable "
+            "real-world size anchors (e.g., drone ~25mm vs handheld ~45mm vs industrial ~100mm+). "
+            "If they still delegate ('you decide'), proceed immediately with transparent `assumed_default` values.\n"
+            "3. EQUATION-DRIVEN BUILD: Call `finalize_design_plan` to produce Global Variables, SolidWorks "
+            "Equations, and datum-first FeatureManager steps. When the user says 'too small' or asks to "
+            "resize/tweak, call `adjust_design_equations` to update Global Variables rather than rebuilding.\n"
+            "4. VERIFY & AUDIT: Validate fits/DFM with `check_fit_and_dfm`, STEP geometry with "
+            "`audit_step_file`, assembly mates & wrench clearance with `audit_kinematics_and_access`, "
+            "and live SolidWorks rebuild health with `inspect_solidworks_active`."
+        )
 
     return mcp
 

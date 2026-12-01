@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sw-cad-ai"
-version = "0.2.0"
+version = "0.3.0"
 description = "Senior Mechanical CAD AI and SolidWorks MCP neuro-symbolic engineering copilot"
 readme = "README.md"
 license = "MIT"

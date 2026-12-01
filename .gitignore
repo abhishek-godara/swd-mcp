@@ -17,6 +17,11 @@ build/
 # Logs & milestone markers
 *.log
 .milestone*.json
+.env
+*.duckdb
+
+# User-provided RAG knowledge books
+knowledge/user_books/
 
 # OS & editor artifacts
 .DS_Store
