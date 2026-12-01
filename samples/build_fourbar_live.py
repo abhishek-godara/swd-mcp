@@ -235,7 +235,7 @@ def main() -> int:
     _ray_mate(
         executor,
         label="GroundTop <-> CrankBottom",
-        mate_type="coincident",
+        mate_type="coincident", alignment=1,
         ray1_pos_mm=[-40.0, 0.0, 2.0],
         ray1_dir=[0.0, 0.0, 1.0],
         ray2_pos_mm=[60.0, 0.0, 25.0],
@@ -263,7 +263,7 @@ def main() -> int:
     _ray_mate(
         executor,
         label="GroundTop <-> RockerBottom",
-        mate_type="coincident",
+        mate_type="coincident", alignment=1,
         ray1_pos_mm=[165.0, -35.0, 2.0],
         ray1_dir=[0.0, 0.0, 1.0],
         ray2_pos_mm=[80.0, 0.0, 25.0],
@@ -291,7 +291,7 @@ def main() -> int:
     _ray_mate(
         executor,
         label="CrankTop <-> CouplerBottom",
-        mate_type="coincident",
+        mate_type="coincident", alignment=1,
         ray1_pos_mm=[90.0, 35.0, 10.0],
         ray1_dir=[0.0, 0.0, 1.0],
         ray2_pos_mm=[20.0, 0.0, 30.0],

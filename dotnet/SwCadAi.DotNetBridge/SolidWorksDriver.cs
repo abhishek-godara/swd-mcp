@@ -1103,6 +1103,80 @@ public sealed class SolidWorksDriver : IDisposable
                 };
             }
 
+            case "sketch_defined_circle":
+            {
+                double diaM = GetDouble(p, "diameter_mm") * MmToM, rO = diaM * 0.5;
+                double inM = p.ContainsKey("inner_diameter_mm") ? GetDouble(p, "inner_diameter_mm", 0) * MmToM : 0.0;
+                string plane = GetString(p, "plane_name") ?? "Top Plane";
+                if (GetBool(p, "auto_sketch", true) && sk.ActiveSketch is null) { ext.SelectByID2(plane, "PLANE", 0, 0, 0, false, 0, null, 0); sk.AddToDB = true; sk.InsertSketch(true); }
+                int dims = 0; bool origOk = false;
+                bool prevT = swApp.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
+                swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
+                try {
+                    sk.AddToDB = true;
+                    var c1 = (ISketchArc)sk.CreateCircleByRadius(0, 0, 0, rO); var p1 = (ISketchPoint)c1.GetCenterPoint2();
+                    ISketchArc? c2 = inM > 0 ? (ISketchArc)sk.CreateCircleByRadius(0, 0, 0, inM * 0.5) : null;
+                    sk.AddToDB = false;
+                    doc.ClearSelection2(true); p1.Select4(false, null);
+                    origOk = ext.SelectByID2("Point1@Origin", "EXTSKETCHPOINT", 0, 0, 0, true, 0, null, 0) || ext.SelectByID2("", "EXTSKETCHPOINT", 0, 0, 0, true, 0, null, 0);
+                    if (origOk) doc.SketchAddConstraints("sgCOINCIDENT"); else { doc.ClearSelection2(true); p1.Select4(false, null); doc.SketchAddConstraints("sgFIXED"); }
+                    doc.ClearSelection2(true); ((ISketchSegment)c1).Select4(false, null);
+                    if (AddDrivingDimension(swApp, doc, rO * 1.4, rO * 1.4, diaM)) dims++;
+                    if (c2 is not null) {
+                        CoincidentPoints(doc, (ISketchPoint)c2.GetCenterPoint2(), p1);
+                        doc.ClearSelection2(true); ((ISketchSegment)c2).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, -rO * 1.4, rO * 1.4, inM)) dims++;
+                    }
+                    doc.ClearSelection2(true);
+                } finally { sk.AddToDB = false; swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevT); }
+                int st = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
+                return new() { ["created"] = "defined_circle", ["dims_added"] = dims, ["origin_coincident"] = origOk, ["constrained_status"] = st, ["is_fully_defined"] = st == (int)swConstrainedStatus_e.swFullyConstrained };
+            }
+            case "select_by_id":
+            {
+                bool ok = ext.SelectByID2(GetString(p, "name") ?? "", RequireString(p, "type"), GetDouble(p, "x_mm", 0) * MmToM, GetDouble(p, "y_mm", 0) * MmToM, GetDouble(p, "z_mm", 0) * MmToM, GetBool(p, "append", false), GetInt(p, "mark", 0), null, 0);
+                return new() { ["selected"] = ok };
+            }
+            case "select_by_ray":
+            {
+                double[] ro = GetDoubleArray3(p, "origin_mm"), rd = GetDoubleArray3(p, "dir");
+                bool ok = ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], GetDouble(p, "ray_radius_mm", 2.0) * MmToM, GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES), GetBool(p, "append", false), GetInt(p, "mark", 0), 0);
+                return new() { ["selected"] = ok };
+            }
+            case "fillet":
+            {
+                double rM = GetDouble(p, "radius_mm") * MmToM;
+                if (p.ContainsKey("ray_origin_mm") && p.ContainsKey("ray_dir")) {
+                    double[] ro = GetDoubleArray3(p, "ray_origin_mm"), rd = GetDoubleArray3(p, "ray_dir");
+                    doc.ClearSelection2(true);
+                    if (!ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], 2.5 * MmToM, GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES), false, 1, 0))
+                        throw new InvalidOperationException("Fillet SelectByRay missed target.");
+                }
+                doc.FeatureFillet2(rM, false, false, false, 0, 0, 0); doc.ClearSelection2(true);
+                return new() { ["fillet_radius_m"] = rM };
+            }
+            case "shell":
+            {
+                double tM = GetDouble(p, "thickness_mm") * MmToM; bool outw = GetBool(p, "outward", false);
+                if (p.TryGetValue("open_face_rays", out var arr) && arr.ValueKind == JsonValueKind.Array) {
+                    doc.ClearSelection2(true); bool app = false;
+                    foreach (var it in arr.EnumerateArray()) {
+                        var o = it.GetProperty("origin_mm"); var d = it.GetProperty("dir");
+                        if (!ext.SelectByRay(o[0].GetDouble() * MmToM, o[1].GetDouble() * MmToM, o[2].GetDouble() * MmToM, d[0].GetDouble(), d[1].GetDouble(), d[2].GetDouble(), 2.5 * MmToM, (int)swSelectType_e.swSelFACES, app, 1, 0))
+                            throw new InvalidOperationException("Shell SelectByRay missed face.");
+                        app = true;
+                    }
+                }
+                doc.InsertFeatureShell(tM, outw); doc.ClearSelection2(true);
+                return new() { ["shell_thickness_m"] = tM, ["outward"] = outw };
+            }
+            case "revolve_boss":
+            {
+                double aR = GetDouble(p, "angle_deg", 360.0) * Math.PI / 180.0;
+                IFeature? f = fm.FeatureRevolve2(true, true, false, false, false, false, (int)swEndConditions_e.swEndCondBlind, 0, aR, 0, false, false, 0, 0, 0, 0, 0, GetBool(p, "merge", true), true, true);
+                if (f is null) throw new InvalidOperationException("FeatureRevolve2 returned null.");
+                return new() { ["feature"] = f.Name };
+            }
             case "sketch_slot":
             {
                 sk.AddToDB = true;
@@ -1353,6 +1427,7 @@ public sealed class SolidWorksDriver : IDisposable
             {
                 double depthM = GetDouble(p, "depth_mm") * MmToM;
                 double draftRad = GetDouble(p, "draft_deg", 0) * Math.PI / 180.0;
+                bool draftOutward = GetBool(p, "draft_outward", false);
                 bool mid = GetBool(p, "mid_plane", false);
                 bool flip = GetBool(p, "flip", false);
                 bool merge = GetBool(p, "merge", true);
@@ -1362,7 +1437,7 @@ public sealed class SolidWorksDriver : IDisposable
                     mid ? (int)swEndConditions_e.swEndCondBlind : 0,
                     mid ? depthM * 0.5 : depthM,
                     mid ? depthM * 0.5 : 0,
-                    draftRad > 0, false, false, false, draftRad, 0,
+                    draftRad > 0, false, draftOutward, false, draftRad, 0,
                     false, false, false, false, merge, true, true, 0, 0, false);
                 if (feat is null)
                 {
