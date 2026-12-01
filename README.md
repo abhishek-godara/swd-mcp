@@ -46,7 +46,23 @@ The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exp
 .\.venv\Scripts\sw-cad-ai.exe
 ```
 
-### 4. Sample Demo Artifacts (`./samples/`)
+### 4. Optional `.NET 8` Early-Bound COM Sidecar (`dotnet/solidworks-bridge` branch)
+
+To compare early-bound C# `.NET 8` COM automation (`IOleMessageFilter` STA + Win32 `#32770` dialog watchdog) side-by-side against pure-Python `pywin32`:
+
+```powershell
+dotnet build dotnet/SwCadAi.DotNetBridge/SwCadAi.DotNetBridge.csproj -c Release
+.\dotnet\SwCadAi.DotNetBridge\bin\Release\net8.0-windows\SwCadAi.DotNetBridge.exe http://127.0.0.1:8788/
+```
+
+Then switch any tool or session to the `.NET` backend via `SW_CAD_AI_BACKEND=dotnet` (or `backend="dotnet"`):
+
+```powershell
+$env:SW_CAD_AI_BACKEND = "dotnet"
+.\.venv\Scripts\sw-cad-ai.exe
+```
+
+### 5. Sample Demo Artifacts (`./samples/`)
 
 - [`samples/clean_bracket_assembly.step`](./samples/clean_bracket_assembly.step) — Clean parametric bolted bracket assembly (passes all audits: `0 RED`).
 - [`samples/flawed_bracket_assembly.step`](./samples/flawed_bracket_assembly.step) — Intentionally flawed assembly with 2.0 mm Z-overlap solid interference, 0.6 mm thin wall, sharp `R=0` internal pocket corners, and empty coaxial M6 bolt holes.

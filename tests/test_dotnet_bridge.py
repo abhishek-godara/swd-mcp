@@ -1,0 +1,223 @@
+"""Tests for the C#/.NET 8 SolidWorks COM sidecar and Python/DotNet backend toggle."""
+
+import asyncio
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import socket
+import subprocess
+import threading
+import time
+
+import pytest
+
+from sw_cad_ai.bridge import (
+    BridgeStatus,
+    DotNetSolidWorksBridge,
+    ExecutionStatus,
+    SolidWorksExecutor,
+    capture_solidworks_visual,
+    default_dotnet_exe_path,
+    resolve_bridge_backend,
+)
+from sw_cad_ai.mcp_server import create_server
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def test_resolve_bridge_backend_and_release_exe_exists(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SW_CAD_AI_BACKEND", raising=False)
+    assert resolve_bridge_backend() == "python"
+
+    monkeypatch.setenv("SW_CAD_AI_BACKEND", "dotnet")
+    assert resolve_bridge_backend() == "dotnet"
+    assert resolve_bridge_backend("python") == "python"
+
+    with pytest.raises(ValueError, match="Unsupported SW_CAD_AI_BACKEND"):
+        resolve_bridge_backend("invalid_backend")
+
+    exe = default_dotnet_exe_path()
+    assert exe is not None and exe.is_file(), "Release SwCadAi.DotNetBridge.exe must be built."
+
+
+def test_live_dotnet_sidecar_exe_health_and_fail_closed() -> None:
+    exe = default_dotnet_exe_path()
+    assert exe is not None
+
+    port = _free_port()
+    prefix = f"http://127.0.0.1:{port}/"
+    proc = subprocess.Popen(
+        [str(exe), prefix],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        client = DotNetSolidWorksBridge(base_url=prefix, timeout_sec=2.0)
+        health = {}
+        for _ in range(30):
+            if proc.poll() is not None:
+                out, err = proc.communicate(timeout=2)
+                raise AssertionError(
+                    f"DotNet sidecar exited early (code={proc.returncode}): stdout={out!r}, stderr={err!r}"
+                )
+            health = client.health()
+            if health.get("status") == "ok":
+                break
+            time.sleep(0.15)
+
+        assert health.get("status") == "ok"
+        assert health.get("backend") == "dotnet"
+
+        # When SLDWORKS.exe is not running, the real .NET STA sidecar must fail closed
+        if not health.get("sldworks_running"):
+            insp = client.inspect_active_document()
+            assert insp.status == BridgeStatus.UNAVAILABLE
+            assert insp.whats_wrong_count is None
+
+            mates = client.inspect_assembly_mates()
+            assert mates.status == BridgeStatus.UNAVAILABLE
+
+            exec_res = SolidWorksExecutor(
+                backend="dotnet",
+                dotnet_bridge=client,
+            ).execute("extrude_boss", {"depth_mm": 10.0})
+            assert exec_res.status == ExecutionStatus.UNAVAILABLE
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def test_dotnet_backend_roundtrip_mock_http_and_mcp_toggle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_requests: list[tuple[str, str, dict | None]] = []
+    shot_file = tmp_path / "Bracket_isometric.bmp"
+    shot_file.write_bytes(b"BM_FAKE")
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def _send_json(self, obj: dict) -> None:
+            raw = json.dumps(obj).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            captured_requests.append(("GET", self.path, None))
+            if self.path == "/inspect":
+                self._send_json(
+                    {
+                        "status": "ok",
+                        "sldworks_running": True,
+                        "connected": True,
+                        "title": "Bracket.SLDPRT",
+                        "doc_type": "PART",
+                        "units": "mm",
+                        "whats_wrong_count": 0,
+                        "whats_wrong_items": [],
+                        "message": "Inspected via .NET",
+                    }
+                )
+            elif self.path == "/inspect-mates":
+                self._send_json(
+                    {
+                        "status": "ok",
+                        "sldworks_running": True,
+                        "connected": True,
+                        "title": "Asm.SLDASM",
+                        "component_count": 2,
+                        "mate_count": 1,
+                        "error_mate_count": 0,
+                        "mates": [{"name": "Coincident1", "mate_type": "MateCoincident", "error_code": 0, "status": "ok"}],
+                        "message": "Mates via .NET",
+                    }
+                )
+            else:
+                self._send_json({"status": "ok", "backend": "dotnet"})
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+            captured_requests.append(("POST", self.path, body))
+            if self.path == "/execute":
+                self._send_json(
+                    {
+                        "status": "ok",
+                        "action": body["action"],
+                        "sldworks_running": True,
+                        "connected": True,
+                        "data": {"feature": body["action"]},
+                        "whats_wrong_before": 0,
+                        "whats_wrong_after": 0,
+                        "new_whats_wrong_items": [],
+                        "rolled_back": False,
+                        "message": "Executed via .NET STA",
+                    }
+                )
+            elif self.path == "/visual":
+                self._send_json(
+                    {
+                        "status": "ok",
+                        "sldworks_running": True,
+                        "connected": True,
+                        "title": "Bracket.SLDPRT",
+                        "captured_views": [
+                            {
+                                "view_name": "isometric",
+                                "image_path": str(shot_file),
+                                "format": "bmp",
+                                "width_px": 1280,
+                                "height_px": 800,
+                            }
+                        ],
+                        "whats_wrong_count": 0,
+                        "whats_wrong_items": [],
+                        "message": "Captured via .NET STA",
+                    }
+                )
+
+    port = _free_port()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{port}"
+        monkeypatch.setenv("SW_CAD_AI_DOTNET_URL", url)
+        monkeypatch.setenv("SW_CAD_AI_BACKEND", "dotnet")
+
+        server = create_server()
+        insp = asyncio.run(server.call_tool("inspect_solidworks_active", {}))
+        insp_data = json.loads(insp.content[0].text)
+        assert insp_data["status"] == "ok"
+        assert insp_data["title"] == "Bracket.SLDPRT"
+
+        exe = asyncio.run(
+            server.call_tool(
+                "execute_solidworks_action",
+                {"action": "extrude_boss", "params": {"depth_mm": 12.0}},
+            )
+        )
+        exe_data = json.loads(exe.content[0].text)
+        assert exe_data["status"] == "ok"
+        assert exe_data["message"] == "Executed via .NET STA"
+
+        vis = capture_solidworks_visual(tmp_path, backend="dotnet")
+        assert vis.status == BridgeStatus.OK
+        assert len(vis.captured_views) == 1
+        assert any(r[1] == "/execute" for r in captured_requests)
+    finally:
+        srv.shutdown()
+        srv.server_close()

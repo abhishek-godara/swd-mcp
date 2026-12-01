@@ -9,6 +9,11 @@ from typing import Any, Iterator
 
 from pydantic import BaseModel, Field
 
+from sw_cad_ai.bridge.dotnet_bridge import (
+    BridgeBackend,
+    DotNetSolidWorksBridge,
+    resolve_bridge_backend,
+)
 from sw_cad_ai.bridge.solidworks_bridge import (
     BridgeStatus,
     SolidWorksBridge,
@@ -164,10 +169,18 @@ def _sketch_add_to_db_scope(sketch_mgr: Any, *, exit_after: bool = False) -> Ite
 
 
 class SolidWorksExecutor:
-    """Hardened live COM executor wrapping SolidWorksBridge with rollback safety."""
+    """Hardened live COM executor supporting Python and .NET backends with rollback safety."""
 
-    def __init__(self, bridge: SolidWorksBridge | None = None) -> None:
+    def __init__(
+        self,
+        bridge: SolidWorksBridge | None = None,
+        *,
+        backend: BridgeBackend | None = None,
+        dotnet_bridge: DotNetSolidWorksBridge | None = None,
+    ) -> None:
         self._bridge = bridge or SolidWorksBridge()
+        self._backend: BridgeBackend = resolve_bridge_backend(backend)
+        self._dotnet_bridge = dotnet_bridge or DotNetSolidWorksBridge()
 
     @staticmethod
     def _select_by_id(
@@ -220,10 +233,20 @@ class SolidWorksExecutor:
         params: dict[str, Any] | None = None,
         *,
         rollback_on_error: bool = True,
+        backend: BridgeBackend | None = None,
     ) -> ExecutionResult:
         """Execute a single SolidWorks action with MMGS unit conversion and GetWhatsWrong rollback."""
+        active_backend = resolve_bridge_backend(backend) if backend is not None else self._backend
         p = dict(params or {})
         action_key = action.strip().lower()
+
+        if active_backend == "dotnet":
+            raw = self._dotnet_bridge.execute(
+                action_key,
+                p,
+                rollback_on_error=rollback_on_error,
+            )
+            return ExecutionResult.model_validate(raw)
 
         if not self._bridge.is_sldworks_running():
             return ExecutionResult(

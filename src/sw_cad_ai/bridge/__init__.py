@@ -1,6 +1,13 @@
 """Layer 3: Dual-engine CAD execution bridge (headless Code-CAD & SolidWorks)."""
 
 from sw_cad_ai.bridge.base import ExecutionBackend, HeadlessBridge
+from sw_cad_ai.bridge.dotnet_bridge import (
+    DEFAULT_DOTNET_BRIDGE_URL,
+    BridgeBackend,
+    DotNetSolidWorksBridge,
+    default_dotnet_exe_path,
+    resolve_bridge_backend,
+)
 from sw_cad_ai.bridge.solidworks_bridge import (
     AssemblyComponentInfo,
     AssemblyMateInfo,
@@ -37,9 +44,12 @@ __all__ = [
     "ALL_WORKBENCHES",
     "AssemblyComponentInfo",
     "AssemblyMateInfo",
+    "BridgeBackend",
     "BridgeStatus",
     "CapturedView",
+    "DEFAULT_DOTNET_BRIDGE_URL",
     "DiscoveryResult",
+    "DotNetSolidWorksBridge",
     "ExecutionBackend",
     "ExecutionResult",
     "ExecutionStatus",
@@ -56,7 +66,9 @@ __all__ = [
     "WhatsWrongItem",
     "WorkbenchName",
     "capture_solidworks_visual",
+    "default_dotnet_exe_path",
     "deg_to_rad",
     "discover_solidworks_actions",
     "mm_to_m",
+    "resolve_bridge_backend",
 ]

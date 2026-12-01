@@ -32,12 +32,15 @@ from sw_cad_ai.auditor import (
     run_basic_intent_audit,
 )
 from sw_cad_ai.bridge import (
+    BridgeBackend,
+    DotNetSolidWorksBridge,
     SolidWorksAssemblyMatesResult,
     SolidWorksBridge,
     SolidWorksExecutor,
     WorkbenchName,
     capture_solidworks_visual as run_capture_solidworks_visual,
     discover_solidworks_actions as run_discover_solidworks_actions,
+    resolve_bridge_backend,
 )
 from sw_cad_ai.intent import ClarifierEngine, DesignIntentIR
 from sw_cad_ai.knowledge import KnowledgeStore
@@ -193,10 +196,14 @@ def create_server() -> MCPServer:
         }
 
     @mcp.tool()
-    def inspect_solidworks_active() -> dict[str, Any]:
-        """Inspect active SolidWorks document via fail-closed COM bridge."""
-        result = SolidWorksBridge().inspect_active_document()
-        return result.model_dump()
+    def inspect_solidworks_active(
+        backend: BridgeBackend | None = None,
+    ) -> dict[str, Any]:
+        """Inspect active SolidWorks document via fail-closed Python or .NET COM bridge."""
+        active_backend = resolve_bridge_backend(backend)
+        if active_backend == "dotnet":
+            return DotNetSolidWorksBridge().inspect_active_document().model_dump()
+        return SolidWorksBridge().inspect_active_document().model_dump()
 
     @mcp.tool()
     def audit_kinematics_and_access(
@@ -380,6 +387,7 @@ def create_server() -> MCPServer:
         contact_tol_mm: float = 0.05,
         clearance_horizon_mm: float = 5.0,
         include_live_sw_mates: bool = False,
+        backend: BridgeBackend | None = None,
     ) -> dict[str, Any]:
         """Map a pre-made STEP assembly's solids, adjacency graph, holes, and coaxial interfaces."""
         ctx = run_inspect_assembly_context(
@@ -389,7 +397,13 @@ def create_server() -> MCPServer:
         )
         payload: dict[str, Any] = ctx.model_dump()
         if include_live_sw_mates:
-            payload["live_solidworks_mates"] = SolidWorksBridge().inspect_assembly_mates().model_dump()
+            active_backend = resolve_bridge_backend(backend)
+            mates_res = (
+                DotNetSolidWorksBridge().inspect_assembly_mates()
+                if active_backend == "dotnet"
+                else SolidWorksBridge().inspect_assembly_mates()
+            )
+            payload["live_solidworks_mates"] = mates_res.model_dump()
         return payload
 
     @mcp.tool()
@@ -429,9 +443,10 @@ def create_server() -> MCPServer:
         action: str,
         params: dict[str, Any] | None = None,
         rollback_on_error: bool = True,
+        backend: BridgeBackend | None = None,
     ) -> dict[str, Any]:
-        """Execute a live SolidWorks COM action with MMGS unit guards, GetWhatsWrong check, and EditUndo2 rollback."""
-        res = SolidWorksExecutor().execute(
+        """Execute a live SolidWorks COM action (Python or .NET backend) with MMGS guards & EditUndo2 rollback."""
+        res = SolidWorksExecutor(backend=backend).execute(
             action=action,
             params=params,
             rollback_on_error=rollback_on_error,
@@ -446,8 +461,9 @@ def create_server() -> MCPServer:
         height_px: int = 800,
         density_kg_m3: float = 2700.0,
         convert_to_png: bool = True,
+        backend: BridgeBackend | None = None,
     ) -> dict[str, Any]:
-        """Capture multi-view SolidWorks viewport images (PNG/BMP) + mass/bounds + GetWhatsWrong summary."""
+        """Capture multi-view SolidWorks viewport images (Python or .NET backend) + mass/bounds + GetWhatsWrong."""
         res = run_capture_solidworks_visual(
             output_dir=output_dir,
             views=tuple(views) if views else ("isometric", "front", "top", "right"),
@@ -455,6 +471,7 @@ def create_server() -> MCPServer:
             height_px=height_px,
             density_kg_m3=density_kg_m3,
             convert_to_png=convert_to_png,
+            backend=backend,
         )
         return res.model_dump()
 

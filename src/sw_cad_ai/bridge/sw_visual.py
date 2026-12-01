@@ -6,6 +6,11 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from sw_cad_ai.bridge.dotnet_bridge import (
+    BridgeBackend,
+    DotNetSolidWorksBridge,
+    resolve_bridge_backend,
+)
 from sw_cad_ai.bridge.solidworks_bridge import (
     BridgeStatus,
     SolidWorksBridge,
@@ -158,8 +163,22 @@ def capture_solidworks_visual(
     density_kg_m3: float = 2700.0,
     convert_to_png: bool = True,
     bridge: SolidWorksBridge | None = None,
+    backend: BridgeBackend | None = None,
+    dotnet_bridge: DotNetSolidWorksBridge | None = None,
 ) -> SolidWorksVisualReport:
     """Capture multi-view SolidWorks viewport images + mass/bounds + GetWhatsWrong."""
+    active_backend = resolve_bridge_backend(backend) if backend is not None else resolve_bridge_backend()
+    if active_backend == "dotnet":
+        dn = dotnet_bridge or DotNetSolidWorksBridge()
+        raw = dn.capture_visual(
+            output_dir=output_dir,
+            views=views,
+            width_px=width_px,
+            height_px=height_px,
+            density_kg_m3=density_kg_m3,
+        )
+        return SolidWorksVisualReport.model_validate(raw)
+
     sw_bridge = bridge or SolidWorksBridge()
     if not sw_bridge.is_sldworks_running():
         return SolidWorksVisualReport(
