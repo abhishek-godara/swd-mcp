@@ -949,7 +949,7 @@ public sealed class SolidWorksDriver : IDisposable
                     doc.ClearSelection2(true);
                     ((ISketchSegment)c1).Select4(false, null);
                     ((ISketchSegment)c2).Select4(true, null);
-                    doc.SketchAddConstraints("sgEQUAL");
+                    doc.SketchAddConstraints("sgSAMELENGTH");
 
                     doc.ClearSelection2(true);
                     c1Center.Select4(false, null);
