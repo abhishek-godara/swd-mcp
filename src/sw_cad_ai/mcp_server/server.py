@@ -1,4 +1,4 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 13 sw-cad-ai engineering tools & mentor prompt."""
+"""MCPServer (mcp 2.x) stdio server exposing the 16 sw-cad-ai engineering tools & mentor prompt."""
 
 from pathlib import Path
 from typing import Any, Literal
@@ -31,7 +31,14 @@ from sw_cad_ai.auditor import (
     build_flawed_assembly_step,
     run_basic_intent_audit,
 )
-from sw_cad_ai.bridge import SolidWorksAssemblyMatesResult, SolidWorksBridge
+from sw_cad_ai.bridge import (
+    SolidWorksAssemblyMatesResult,
+    SolidWorksBridge,
+    SolidWorksExecutor,
+    WorkbenchName,
+    capture_solidworks_visual as run_capture_solidworks_visual,
+    discover_solidworks_actions as run_discover_solidworks_actions,
+)
 from sw_cad_ai.intent import ClarifierEngine, DesignIntentIR
 from sw_cad_ai.knowledge import KnowledgeStore
 from sw_cad_ai.solvers import (
@@ -45,7 +52,7 @@ from sw_cad_ai.solvers import (
 
 
 def create_server() -> MCPServer:
-    """Create and configure the sw-cad-ai MCPServer with 13 tools and mentor prompt."""
+    """Create and configure the sw-cad-ai MCPServer with 16 tools and mentor prompt."""
     mcp = MCPServer("sw-cad-ai")
 
     @mcp.tool()
@@ -407,12 +414,56 @@ def create_server() -> MCPServer:
         )
         return plan.model_dump()
 
+    @mcp.tool()
+    def discover_solidworks_actions(
+        query: str = "",
+        workbench: WorkbenchName | None = None,
+        limit: int = 10,
+    ) -> dict[str, Any]:
+        """Search the 50+ SolidWorks action catalog across 8 workbenches for low-token dynamic discovery."""
+        res = run_discover_solidworks_actions(query=query, workbench=workbench, limit=limit)
+        return res.model_dump()
+
+    @mcp.tool()
+    def execute_solidworks_action(
+        action: str,
+        params: dict[str, Any] | None = None,
+        rollback_on_error: bool = True,
+    ) -> dict[str, Any]:
+        """Execute a live SolidWorks COM action with MMGS unit guards, GetWhatsWrong check, and EditUndo2 rollback."""
+        res = SolidWorksExecutor().execute(
+            action=action,
+            params=params,
+            rollback_on_error=rollback_on_error,
+        )
+        return res.model_dump()
+
+    @mcp.tool()
+    def capture_solidworks_visual(
+        output_dir: str,
+        views: list[str] | None = None,
+        width_px: int = 1280,
+        height_px: int = 800,
+        density_kg_m3: float = 2700.0,
+        convert_to_png: bool = True,
+    ) -> dict[str, Any]:
+        """Capture multi-view SolidWorks viewport images (PNG/BMP) + mass/bounds + GetWhatsWrong summary."""
+        res = run_capture_solidworks_visual(
+            output_dir=output_dir,
+            views=tuple(views) if views else ("isometric", "front", "top", "right"),
+            width_px=width_px,
+            height_px=height_px,
+            density_kg_m3=density_kg_m3,
+            convert_to_png=convert_to_png,
+        )
+        return res.model_dump()
+
     @mcp.prompt(
         name="senior_solidworks_mentor",
         title="Senior SolidWorks Mentor",
         description=(
-            "Guides CAD agents through single-part and multi-part Ask -> Explain/Reframe -> "
-            "Equation-Driven / Skeleton Build -> Pre-Made Takeover -> Audit workflows."
+            "Guides CAD agents through Plan -> Discover -> Execute Live -> Visual Lookback -> "
+            "Rollback/Fix -> Audit across single parts, multi-part mechanisms, and pre-made assemblies."
         ),
     )
     def senior_solidworks_mentor(
@@ -422,26 +473,23 @@ def create_server() -> MCPServer:
         """Return structured Senior SolidWorks Mentor instructions for any MCP client."""
         return (
             f"You are a Senior SolidWorks Mentor operating in '{mode}' mode for: {goal}.\n"
-            "Follow this adaptive workflow for BOTH single parts AND complex multi-part / pre-made assemblies:\n"
-            "1. ASK & GROUND: Call `consult_design_guide(topic=..., user_context=..., mode=...)` "
-            "(and `clarify_design_intent` when formal EARS specs are present) to ground advice in DuckDB RAG.\n"
-            "2. EXPLAIN & REFRAME (Never Stall): If the user says 'I don't know', 'no idea', or asks "
-            "what size to pick, explain the physical tradeoff simply and offer 3 loose, relatable "
-            "real-world size anchors (e.g., drone ~25mm vs handheld ~45mm vs industrial ~100mm+). "
-            "If they still delegate ('you decide'), proceed immediately with transparent `assumed_default` values.\n"
-            "3. SINGLE-PART vs MULTI-PART BUILD:\n"
-            "   - For single parts/modules: call `finalize_design_plan` for Global Variables, SolidWorks "
-            "Equations, and datum-first steps, and `adjust_design_equations` to scale/tweak without rebuilding.\n"
-            "   - For complex multi-part mechanisms (folding linkages, flapping-wing drives, gearboxes): call "
-            "`plan_assembly_blueprint` to split `custom` vs `cots_hardware` BOM, establish Shared Master Skeleton "
-            "cross-part equations, Mate Contracts, and topological build order.\n"
-            "4. PRE-MADE ASSEMBLY TAKEOVER & RIPPLE ANALYSIS: When taking over an existing STEP or live "
-            "SolidWorks assembly, call `inspect_assembly_context` (with `include_live_sw_mates=True` if open) "
-            "to map solids, contacts/interferences, and coaxial interfaces, then call `plan_assembly_change` "
-            "before editing so all coupled holes, parts, and mate conflicts update together.\n"
-            "5. VERIFY & AUDIT: Validate fits/DFM with `check_fit_and_dfm`, STEP geometry with "
-            "`audit_step_file`, assembly mates & wrench clearance with `audit_kinematics_and_access`, "
-            "and live SolidWorks rebuild health with `inspect_solidworks_active`."
+            "Follow this complete Plan -> Discover -> Execute Live -> Visual Lookback -> Rollback/Fix -> Audit loop:\n"
+            "1. PLAN & GROUND: Call `consult_design_guide` (with loose relatable anchors if user says 'I don't know' "
+            "and non-blocking assumed defaults if they delegate). Emit an Equation-Driven Blueprint via "
+            "`finalize_design_plan` (single part) or `plan_assembly_blueprint` (multi-part mechanism); resize "
+            "in-place with `adjust_design_equations`. For pre-made assemblies, map first via `inspect_assembly_context` "
+            "and trace ripples with `plan_assembly_change`.\n"
+            "2. DISCOVER LIVE ACTIONS: Call `discover_solidworks_actions(query=..., workbench=...)` to inspect exact "
+            "MMGS parameter schemas and COM pitfalls before invoking live SolidWorks commands.\n"
+            "3. EXECUTE LIVE WITH AUTO-ROLLBACK: Run `execute_solidworks_action(action=..., params=..., "
+            "rollback_on_error=True)`. Coordinates in mm and angles in deg are automatically converted to m/rad, "
+            "AddToDB=True is enforced in sketches, and `GetWhatsWrong` errors automatically trigger `EditUndo2` rollback.\n"
+            "4. VISUAL LOOKBACK & SELF-CORRECTION: Call `capture_solidworks_visual` to inspect multi-view PNG/BMP "
+            "renders, mass properties, bounding box, and `GetWhatsWrong`. If geometry looks wrong or rolled back, "
+            "fix the sketch/equation/mate and re-verify.\n"
+            "5. AUDIT BEFORE RELEASE: Confirm fits/DFM (`check_fit_and_dfm`), STEP geometry (`audit_step_file`), "
+            "Screw-Theory kinematics & two-stage wrench access (`audit_kinematics_and_access`), and live SolidWorks "
+            "health (`inspect_solidworks_active`)."
         )
 
     return mcp

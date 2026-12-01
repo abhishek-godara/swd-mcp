@@ -13,7 +13,7 @@ from sw_cad_ai.solvers import (
 
 
 def test_package_imports_and_version() -> None:
-    assert __version__ == "0.4.0"
+    assert __version__ == "0.5.0"
     assert all(m is not None for m in (advisor, assembly, intent, knowledge, solvers, auditor, bridge, mcp_server))
 
 

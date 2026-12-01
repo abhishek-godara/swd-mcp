@@ -1,12 +1,12 @@
 # Senior Mechanical CAD AI (`sw-cad-ai`)
 
-Complete, source-verified, clean-room neuro-symbolic Mechanical CAD AI & SolidWorks MCP system (`v0.4.0`) — paired with the full discovery corpus and architectural blueprints.
+Complete, source-verified, clean-room neuro-symbolic Mechanical CAD AI & SolidWorks MCP system (`v0.5.0`) — paired with the full discovery corpus and architectural blueprints.
 
 > **Engineering Notice:** All solver outputs and calculation receipts are **Decision Support Only — Requires Licensed PE Verification**.
 
 ---
 
-## Quick Start (`v0.4.0`)
+## Quick Start (`v0.5.0`)
 
 ### 1. Environment Setup (Windows, Python >= 3.11)
 
@@ -24,7 +24,10 @@ python -m venv .venv
 
 ### 3. Run the MCP Server (`stdio`)
 
-The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 13 tools and the `senior_solidworks_mentor` MCP prompt:
+The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 16 tools and the `senior_solidworks_mentor` MCP prompt:
+- `discover_solidworks_actions` — Searches the 54-action catalog across 8 SolidWorks workbenches for low-token parameter & pitfall discovery
+- `execute_solidworks_action` — Executes live SolidWorks COM actions with MMGS `mm->m`/`deg->rad` conversions, `AddToDB=True`, `GetWhatsWrong` checks, and automatic `EditUndo2` rollback
+- `capture_solidworks_visual` — Captures multi-view SolidWorks PNG/BMP renders (`ViewZoomtofit2` + `GraphicsRedraw2`), mass properties, bounding box, and `GetWhatsWrong` status for visual self-correction
 - `ingest_knowledge_folder` — Indexes `.md`/`.txt`/`.pdf` guides in `knowledge/` into DuckDB (`models/gemini-embedding-001` + offline BM25) with SHA-256 deduplication and `25.0 GB` budget tracking
 - `consult_design_guide` — Senior SolidWorks Mentor (`engineering` / `quick` modes) with RAG grounding, plain-English reframing, and loose relatable size anchors when users say `"I don't know"`
 - `finalize_design_plan` — Emits an Equation-Driven SolidWorks Build Blueprint with `global_variables`, `Tools -> Equations` text, datum-first feature steps, and `assumptions_log`

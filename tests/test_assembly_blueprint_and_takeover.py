@@ -234,10 +234,10 @@ def test_knowledge_store_sha256_dedup_and_storage_budget(tmp_path: Path) -> None
         assert any("Storage budget exceeded" in w for w in ing3.warnings)
 
 
-def test_mcp_server_exposes_13_tools_and_v040_assembly_flow(tmp_path: Path) -> None:
+def test_mcp_server_exposes_16_tools_and_v040_assembly_flow(tmp_path: Path) -> None:
     server = create_server()
     tools = asyncio.run(server.list_tools())
-    assert len(tools) == 13
+    assert len(tools) == 16
     tool_names = {t.name for t in tools}
     assert {
         "plan_assembly_blueprint",
