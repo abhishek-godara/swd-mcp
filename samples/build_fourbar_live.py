@@ -184,6 +184,16 @@ def main() -> int:
     )
     executor = SolidWorksExecutor(backend="dotnet", dotnet_bridge=dn)
 
+    # Close any leftover unsaved scratch Part* documents before starting cleanly
+    for _ in range(5):
+        insp = dn.inspect_active_document(target_pid=target_pid)
+        title = (insp.title or "").strip()
+        if insp.connected and title.startswith("Part"):
+            print(f"[cleanup] Closing leftover scratch document '{title}'...")
+            _step(executor, "close_doc", {"name": title}, target_pid=target_pid, pause_sec=0.1)
+        else:
+            break
+
     # 1. Build all 4 fully-defined links
     part_summaries: dict[str, dict[str, Any]] = {}
     for name, length_mm in LINKS:

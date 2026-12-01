@@ -817,7 +817,8 @@ public sealed class SolidWorksDriver : IDisposable
             case "exit_sketch":
             {
                 sk.AddToDB = false;
-                int constrainedStatus = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
+                ISketch? closedSketch = sk.ActiveSketch;
+                int statusBeforeExit = closedSketch?.GetConstrainedStatus() ?? 0;
                 try
                 {
                     sk.InsertSketch(true);
@@ -826,9 +827,11 @@ public sealed class SolidWorksDriver : IDisposable
                 {
                     sk.AddToDB = false;
                 }
+                int constrainedStatus = closedSketch?.GetConstrainedStatus() ?? statusBeforeExit;
                 return new()
                 {
                     ["sketch_closed"] = true,
+                    ["status_before_exit"] = statusBeforeExit,
                     ["constrained_status"] = constrainedStatus,
                     ["is_fully_defined"] = constrainedStatus == (int)swConstrainedStatus_e.swFullyConstrained,
                 };
@@ -1001,11 +1004,31 @@ public sealed class SolidWorksDriver : IDisposable
                     swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevToggle);
                 }
 
-                int constrained = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
-                if (constrained != (int)swConstrainedStatus_e.swFullyConstrained)
+                ISketch? activeSk = sk.ActiveSketch;
+                int constrained = activeSk?.GetConstrainedStatus() ?? 0;
+                int underdefinedCount = 0;
+                if (constrained != (int)swConstrainedStatus_e.swFullyConstrained && activeSk is not null)
                 {
-                    doc.EditRebuild3();
-                    constrained = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
+                    if (activeSk.GetSketchPoints2() is object[] pts)
+                    {
+                        foreach (var obj in pts)
+                        {
+                            if (obj is ISketchPoint sp && sp.Status == (int)swConstrainedStatus_e.swUnderConstrained)
+                            {
+                                underdefinedCount++;
+                            }
+                        }
+                    }
+                    if (activeSk.GetSketchSegments() is object[] segs)
+                    {
+                        foreach (var obj in segs)
+                        {
+                            if (obj is ISketchSegment ss && ss.Status == (int)swConstrainedStatus_e.swUnderConstrained)
+                            {
+                                underdefinedCount++;
+                            }
+                        }
+                    }
                 }
                 return new()
                 {
@@ -1015,6 +1038,7 @@ public sealed class SolidWorksDriver : IDisposable
                     ["hole_dia_m"] = holeDiaM,
                     ["dims_added"] = dimsAdded,
                     ["origin_coincident"] = originCoincident,
+                    ["underdefined_count"] = underdefinedCount,
                     ["constrained_status"] = constrained,
                     ["is_fully_defined"] = constrained == (int)swConstrainedStatus_e.swFullyConstrained,
                 };
