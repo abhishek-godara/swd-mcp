@@ -667,12 +667,15 @@ class SolidWorksExecutor:
             depth_m = mm_to_m(p.get("depth_mm", 10.0))
             through_all = bool(p.get("through_all", False))
             flip = bool(p.get("flip", False))
+            flip_dir = bool(p.get("flip_direction", False))
             draft_rad = deg_to_rad(p.get("draft_deg", 0.0))
             end_cond = 1 if through_all else 0
             preview = {"depth_m": depth_m, "through_all": through_all, "draft_rad": round(draft_rad, 6)}
             _feat_mgr().FeatureCut4(
-                True, flip, False, end_cond, 0, depth_m, 0.0,
-                draft_rad > 0.0, False, False, False, draft_rad, 0.0,
+                not through_all, flip, flip_dir, end_cond, end_cond if through_all else 0,
+                depth_m, depth_m if through_all else 0.0,
+                draft_rad > 0.0, draft_rad > 0.0 if through_all else False, False, False,
+                draft_rad, draft_rad if through_all else 0.0,
                 False, False, False, False, False, True, True, True, True, False, 0, 0.0, False, False,
             )
             return {"feature": "extrude_cut", "depth_m": depth_m, "through_all": through_all}, preview

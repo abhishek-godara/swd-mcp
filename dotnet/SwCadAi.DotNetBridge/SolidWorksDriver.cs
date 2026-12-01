@@ -556,24 +556,49 @@ public sealed class SolidWorksDriver : IDisposable
                 bool mid = GetBool(p, "mid_plane", false);
                 bool flip = GetBool(p, "flip", false);
                 bool merge = GetBool(p, "merge", true);
-                fm.FeatureExtrusion2(
-                    true, flip, mid, 0, 0, depthM, 0,
+                IFeature? feat = fm.FeatureExtrusion2(
+                    !mid, flip, false,
+                    (int)swEndConditions_e.swEndCondBlind,
+                    mid ? (int)swEndConditions_e.swEndCondBlind : 0,
+                    mid ? depthM * 0.5 : depthM,
+                    mid ? depthM * 0.5 : 0,
                     draftRad > 0, false, false, false, draftRad, 0,
                     false, false, false, false, merge, true, true, 0, 0, false);
-                return new() { ["feature"] = "extrude_boss", ["depth_m"] = depthM };
+                if (feat is null)
+                {
+                    throw new InvalidOperationException("FeatureExtrusion2 returned null (verify active/selected closed sketch).");
+                }
+                return new() { ["feature"] = feat.Name, ["depth_m"] = depthM };
             }
 
             case "extrude_cut":
             {
                 double depthM = GetDouble(p, "depth_mm", 10) * MmToM;
                 bool thru = GetBool(p, "through_all", false);
+                bool flipSide = GetBool(p, "flip", false);
+                bool flipDir = GetBool(p, "flip_direction", false);
                 double draftRad = GetDouble(p, "draft_deg", 0) * Math.PI / 180.0;
                 int endCond = thru ? (int)swEndConditions_e.swEndCondThroughAll : (int)swEndConditions_e.swEndCondBlind;
-                fm.FeatureCut4(
-                    true, GetBool(p, "flip", false), false, endCond, 0, depthM, 0,
-                    draftRad > 0, false, false, false, draftRad, 0,
+                // When through_all=true, cut both directions (Sd=false) so sketches on datum planes never cut into empty air.
+                IFeature? feat = fm.FeatureCut4(
+                    !thru, flipSide, flipDir,
+                    endCond, thru ? endCond : 0,
+                    depthM, thru ? depthM : 0,
+                    draftRad > 0, draftRad > 0, false, false, draftRad, draftRad,
                     false, false, false, false, false, true, true, true, true, false, 0, 0, false, false);
-                return new() { ["feature"] = "extrude_cut", ["depth_m"] = depthM };
+                if (feat is null && !thru && !p.ContainsKey("flip_direction"))
+                {
+                    feat = fm.FeatureCut4(
+                        true, flipSide, !flipDir,
+                        endCond, 0, depthM, 0,
+                        draftRad > 0, false, false, false, draftRad, 0,
+                        false, false, false, false, false, true, true, true, true, false, 0, 0, false, false);
+                }
+                if (feat is null)
+                {
+                    throw new InvalidOperationException("FeatureCut4 returned null (cut contour did not intersect solid or sketch was unselected).");
+                }
+                return new() { ["feature"] = feat.Name, ["depth_m"] = depthM, ["through_all"] = thru };
             }
 
             case "chamfer":
@@ -720,6 +745,57 @@ public sealed class SolidWorksDriver : IDisposable
             });
         }
 
+        Dictionary<string, object?>? massAndBounds = null;
+        if (doc is IPartDoc partDoc)
+        {
+            double volM3 = 0, areaM2 = 0, massKg = 0;
+            double wx = 0, wy = 0, wz = 0;
+            int bodyCount = 0;
+            if (partDoc.GetBodies2((int)swBodyType_e.swSolidBody, false) is Array bodies)
+            {
+                bodyCount = bodies.Length;
+                foreach (object? bObj in bodies)
+                {
+                    if (bObj is IBody2 body && body.GetMassProperties(densityKgM3) is Array mp && mp.Length >= 6)
+                    {
+                        double bVol = Convert.ToDouble(mp.GetValue(3));
+                        double bArea = Convert.ToDouble(mp.GetValue(4));
+                        double bMass = Convert.ToDouble(mp.GetValue(5));
+                        volM3 += bVol;
+                        areaM2 += bArea;
+                        massKg += bMass;
+                        wx += Convert.ToDouble(mp.GetValue(0)) * bVol;
+                        wy += Convert.ToDouble(mp.GetValue(1)) * bVol;
+                        wz += Convert.ToDouble(mp.GetValue(2)) * bVol;
+                    }
+                }
+            }
+
+            double[]? centroidMm = volM3 > 1e-18
+                ? new[] { Math.Round(wx / volM3 * 1000.0, 3), Math.Round(wy / volM3 * 1000.0, 3), Math.Round(wz / volM3 * 1000.0, 3) }
+                : null;
+
+            double[]? bmin = null, bmax = null, dims = null;
+            if (partDoc.GetPartBox(true) is Array box && box.Length >= 6)
+            {
+                bmin = new[] { Math.Round(Convert.ToDouble(box.GetValue(0)) * 1000.0, 3), Math.Round(Convert.ToDouble(box.GetValue(1)) * 1000.0, 3), Math.Round(Convert.ToDouble(box.GetValue(2)) * 1000.0, 3) };
+                bmax = new[] { Math.Round(Convert.ToDouble(box.GetValue(3)) * 1000.0, 3), Math.Round(Convert.ToDouble(box.GetValue(4)) * 1000.0, 3), Math.Round(Convert.ToDouble(box.GetValue(5)) * 1000.0, 3) };
+                dims = new[] { Math.Round(bmax[0] - bmin[0], 3), Math.Round(bmax[1] - bmin[1], 3), Math.Round(bmax[2] - bmin[2], 3) };
+            }
+
+            massAndBounds = new()
+            {
+                ["solid_body_count"] = bodyCount,
+                ["volume_mm3"] = Math.Round(volM3 * 1e9, 3),
+                ["surface_area_mm2"] = Math.Round(areaM2 * 1e6, 3),
+                ["mass_g"] = Math.Round(massKg * 1000.0, 3),
+                ["centroid_mm"] = centroidMm,
+                ["bbox_min_mm"] = bmin,
+                ["bbox_max_mm"] = bmax,
+                ["dimensions_mm"] = dims,
+            };
+        }
+
         return new()
         {
             ["status"] = "ok",
@@ -727,6 +803,7 @@ public sealed class SolidWorksDriver : IDisposable
             ["connected"] = true,
             ["title"] = title,
             ["captured_views"] = captured,
+            ["mass_and_bounds"] = massAndBounds,
             ["whats_wrong_count"] = ww.Count,
             ["whats_wrong_items"] = ww,
             ["dialogs_detected"] = dialogs,
