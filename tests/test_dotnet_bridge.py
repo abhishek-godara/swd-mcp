@@ -372,3 +372,81 @@ def test_mcp_server_auto_routes_to_dotnet_when_health_is_reachable(monkeypatch: 
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_dotnet_bridge_forwards_v070_sketches_features_and_mates() -> None:
+    posts: list[dict] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            posts.append(body)
+            act = body["action"]
+            extra = (
+                {"constrained_status": 3, "is_fully_defined": True}
+                if act.startswith("sketch_defined_")
+                else {"feature": act}
+            )
+            raw = json.dumps(
+                {
+                    "status": "ok",
+                    "action": act,
+                    "sldworks_running": True,
+                    "connected": True,
+                    "data": extra,
+                    "whats_wrong_before": 0,
+                    "whats_wrong_after": 0,
+                    "new_whats_wrong_items": [],
+                    "rolled_back": False,
+                    "message": "ok",
+                }
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    port = _free_port()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        dn = DotNetSolidWorksBridge(base_url=f"http://127.0.0.1:{port}")
+        executor = SolidWorksExecutor(backend="dotnet", dotnet_bridge=dn)
+
+        r_rect = executor.execute("sketch_defined_rectangle", {"width_mm": 60.0, "height_mm": 40.0, "centered": True})
+        r_poly = executor.execute("sketch_defined_polygon", {"sides": 6, "inscribed_dia_mm": 22.0})
+        r_prof = executor.execute(
+            "sketch_defined_profile",
+            {"points_mm": [[8, 0], [24, 0], [18, 45], [8, 45]], "revolve_axis_x_mm": 0.0},
+        )
+        assert r_rect.data["constrained_status"] == 3
+        assert r_poly.data["constrained_status"] == 3
+        assert r_prof.data["constrained_status"] == 3
+
+        for act, params in [
+            ("fillet", {"radius_mm": 2.0, "ray_origin_mm": [0, 20, 0], "ray_dir": [0, -1, 0]}),
+            ("chamfer", {"distance_mm": 1.0, "angle_deg": 45.0}),
+            ("hole_wizard", {"hole_type": "counterbore", "size": "M4", "through_all": True}),
+            ("linear_pattern", {"count_1": 3, "spacing_1_mm": 15.0}),
+            ("circular_pattern", {"count": 6, "total_angle_deg": 360.0}),
+            ("mirror_feature", {"plane_name": "Right Plane", "feature_name": "Boss-Extrude1"}),
+            ("sweep_boss", {"profile_name": "Sketch1", "path_name": "Sketch2"}),
+            ("loft_boss", {"profile_names": ["Sketch1", "Sketch2"]}),
+            ("create_ref_plane", {"base_plane": "Top Plane", "offset_mm": 25.0}),
+            ("create_ref_axis", {"plane_1": "Front Plane", "plane_2": "Right Plane"}),
+            ("add_mate_by_ray", {"mate_type": "screw", "ray1_origin_mm": [0, 0, 0], "ray1_dir": [1, 0, 0], "ray2_origin_mm": [10, 0, 0], "ray2_dir": [-1, 0, 0], "distance_mm": 2.0}),
+            ("add_mate_by_ray", {"mate_type": "limit_angle", "ray1_origin_mm": [0, 0, 0], "ray1_dir": [0, 1, 0], "ray2_origin_mm": [0, 10, 0], "ray2_dir": [0, -1, 0], "min_angle_deg": 0.0, "max_angle_deg": 45.0}),
+        ]:
+            res = executor.execute(act, params)
+            assert res.status == "ok"
+
+        assert len(posts) == 15
+    finally:
+        srv.shutdown()
+        srv.server_close()

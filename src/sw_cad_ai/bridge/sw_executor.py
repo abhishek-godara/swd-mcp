@@ -52,9 +52,11 @@ _MATE_TYPE_IDS: dict[str, int] = {
     "symmetric": 8,
     "gear": 10,
     "width": 11,
-    "lock": 12,
-    "limit": 17,
-    "limit_distance": 17,
+    "lock": 16,
+    "screw": 17,
+    "limit": 5,
+    "limit_distance": 5,
+    "limit_angle": 6,
 }
 
 _READ_ONLY_OR_VIEW_ACTIONS = {

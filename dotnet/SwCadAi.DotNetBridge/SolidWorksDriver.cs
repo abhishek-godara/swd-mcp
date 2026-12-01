@@ -83,10 +83,14 @@ public sealed class SolidWorksDriver : IDisposable
         ["tangent"] = (int)swMateType_e.swMateTANGENT,
         ["distance"] = (int)swMateType_e.swMateDISTANCE,
         ["angle"] = (int)swMateType_e.swMateANGLE,
+        ["symmetric"] = (int)swMateType_e.swMateSYMMETRIC,
         ["gear"] = (int)swMateType_e.swMateGEAR,
         ["width"] = (int)swMateType_e.swMateWIDTH,
         ["lock"] = (int)swMateType_e.swMateLOCK,
+        ["screw"] = (int)swMateType_e.swMateSCREW,
         ["limit"] = (int)swMateType_e.swMateDISTANCE,
+        ["limit_distance"] = (int)swMateType_e.swMateDISTANCE,
+        ["limit_angle"] = (int)swMateType_e.swMateANGLE,
     };
 
     public static bool IsSldWorksRunning() => Process.GetProcessesByName("SLDWORKS").Length > 0;
@@ -1132,6 +1136,411 @@ public sealed class SolidWorksDriver : IDisposable
                 int st = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
                 return new() { ["created"] = "defined_circle", ["dims_added"] = dims, ["origin_coincident"] = origOk, ["constrained_status"] = st, ["is_fully_defined"] = st == (int)swConstrainedStatus_e.swFullyConstrained };
             }
+            case "sketch_defined_rectangle":
+            {
+                double wM = GetDouble(p, "width_mm") * MmToM;
+                double hM = GetDouble(p, "height_mm") * MmToM;
+                bool centered = GetBool(p, "centered", true);
+                string plane = GetString(p, "plane_name") ?? "Front Plane";
+                if (GetBool(p, "auto_sketch", true) && sk.ActiveSketch is null)
+                {
+                    ext.SelectByID2(plane, "PLANE", 0, 0, 0, false, 0, null, 0);
+                    sk.AddToDB = true;
+                    sk.InsertSketch(true);
+                }
+
+                double x0 = centered ? -wM * 0.5 : 0.0;
+                double y0 = centered ? -hM * 0.5 : 0.0;
+                double x1 = x0 + wM, y1 = y0 + hM;
+                int dims = 0;
+                bool origOk = false;
+                bool prevT = swApp.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
+                swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
+                try
+                {
+                    sk.AddToDB = true;
+                    var lBot = (ISketchLine)sk.CreateLine(x0, y0, 0, x1, y0, 0);
+                    var lRight = (ISketchLine)sk.CreateLine(x1, y0, 0, x1, y1, 0);
+                    var lTop = (ISketchLine)sk.CreateLine(x1, y1, 0, x0, y1, 0);
+                    var lLeft = (ISketchLine)sk.CreateLine(x0, y1, 0, x0, y0, 0);
+                    sk.AddToDB = false;
+
+                    CoincidentPoints(doc, lBot.GetEndPoint2(), lRight.GetStartPoint2());
+                    CoincidentPoints(doc, lRight.GetEndPoint2(), lTop.GetStartPoint2());
+                    CoincidentPoints(doc, lTop.GetEndPoint2(), lLeft.GetStartPoint2());
+                    CoincidentPoints(doc, lLeft.GetEndPoint2(), lBot.GetStartPoint2());
+
+                    AddSegmentConstraint(doc, (ISketchSegment)lBot, "sgHORIZONTAL2D");
+                    AddSegmentConstraint(doc, (ISketchSegment)lTop, "sgHORIZONTAL2D");
+                    AddSegmentConstraint(doc, (ISketchSegment)lLeft, "sgVERTICAL2D");
+                    AddSegmentConstraint(doc, (ISketchSegment)lRight, "sgVERTICAL2D");
+
+                    if (!centered)
+                    {
+                        doc.ClearSelection2(true);
+                        if (lBot.GetStartPoint2() is ISketchPoint sp) sp.Select4(false, null);
+                        origOk = SelectOriginPoint(ext, append: true);
+                        if (origOk) doc.SketchAddConstraints("sgCOINCIDENT");
+                        else if (lBot.GetStartPoint2() is ISketchPoint spFix)
+                        {
+                            doc.ClearSelection2(true);
+                            spFix.Select4(false, null);
+                            doc.SketchAddConstraints("sgFIXED");
+                        }
+                    }
+                    else
+                    {
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)lBot).Select4(false, null);
+                        origOk = SelectOriginPoint(ext, append: true);
+                        if (origOk && AddDrivingDimension(swApp, doc, x1 + wM * 0.2, (y0 + 0) * 0.5, hM * 0.5)) dims++;
+
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)lLeft).Select4(false, null);
+                        if (SelectOriginPoint(ext, append: true) && AddDrivingDimension(swApp, doc, (x0 + 0) * 0.5, y1 + hM * 0.2, wM * 0.5)) dims++;
+                    }
+
+                    doc.ClearSelection2(true);
+                    ((ISketchSegment)lBot).Select4(false, null);
+                    if (AddDrivingDimension(swApp, doc, (x0 + x1) * 0.5, y0 - Math.Max(hM * 0.4, 0.005), wM)) dims++;
+
+                    doc.ClearSelection2(true);
+                    ((ISketchSegment)lLeft).Select4(false, null);
+                    if (AddDrivingDimension(swApp, doc, x0 - Math.Max(wM * 0.4, 0.005), (y0 + y1) * 0.5, hM)) dims++;
+                    doc.ClearSelection2(true);
+                }
+                finally
+                {
+                    sk.AddToDB = false;
+                    swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevT);
+                }
+
+                ISketch? activeSk = sk.ActiveSketch;
+                int st = activeSk?.GetConstrainedStatus() ?? 0;
+                return new()
+                {
+                    ["created"] = "defined_rectangle",
+                    ["width_m"] = wM,
+                    ["height_m"] = hM,
+                    ["centered"] = centered,
+                    ["dims_added"] = dims,
+                    ["origin_anchored"] = origOk,
+                    ["underdefined_count"] = CountUnderdefined(activeSk, st),
+                    ["constrained_status"] = st,
+                    ["is_fully_defined"] = st == (int)swConstrainedStatus_e.swFullyConstrained,
+                };
+            }
+            case "sketch_defined_polygon":
+            {
+                int sides = Math.Max(3, GetInt(p, "sides", 6));
+                double diaM = (p.ContainsKey("inscribed_dia_mm") ? GetDouble(p, "inscribed_dia_mm") : GetDouble(p, "diameter_mm")) * MmToM;
+                double rIns = diaM * 0.5;
+                string plane = GetString(p, "plane_name") ?? "Front Plane";
+                if (GetBool(p, "auto_sketch", true) && sk.ActiveSketch is null)
+                {
+                    ext.SelectByID2(plane, "PLANE", 0, 0, 0, false, 0, null, 0);
+                    sk.AddToDB = true;
+                    sk.InsertSketch(true);
+                }
+
+                int dims = 0;
+                bool origOk = false;
+                bool prevT = swApp.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
+                swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
+                try
+                {
+                    sk.AddToDB = true;
+                    sk.CreatePolygon(0, 0, 0, rIns, 0, 0, sides, true);
+                    sk.AddToDB = false;
+
+                    ISketchArc? inscribedArc = null;
+                    ISketchLine? orientLine = null;
+                    string orientRel = "sgVERTICAL2D";
+                    if (sk.ActiveSketch?.GetSketchSegments() is object[] segs)
+                    {
+                        foreach (object obj in segs)
+                        {
+                            if (obj is ISketchArc arc && ((ISketchSegment)arc).ConstructionGeometry)
+                            {
+                                inscribedArc ??= arc;
+                            }
+                            else if (obj is ISketchLine ln && !((ISketchSegment)ln).ConstructionGeometry)
+                            {
+                                if (ln.GetStartPoint2() is ISketchPoint pA && ln.GetEndPoint2() is ISketchPoint pB)
+                                {
+                                    if (Math.Abs(pA.X - pB.X) < 1e-6)
+                                    {
+                                        orientLine = ln;
+                                        orientRel = "sgVERTICAL2D";
+                                    }
+                                    else if (orientLine is null && Math.Abs(pA.Y - pB.Y) < 1e-6)
+                                    {
+                                        orientLine = ln;
+                                        orientRel = "sgHORIZONTAL2D";
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (inscribedArc is not null)
+                    {
+                        if (inscribedArc.GetCenterPoint2() is ISketchPoint cpt)
+                        {
+                            doc.ClearSelection2(true);
+                            cpt.Select4(false, null);
+                            origOk = SelectOriginPoint(ext, append: true);
+                            if (origOk) doc.SketchAddConstraints("sgCOINCIDENT");
+                        }
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)inscribedArc).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, rIns * 1.4, rIns * 1.4, diaM)) dims++;
+                    }
+                    if (orientLine is not null)
+                    {
+                        AddSegmentConstraint(doc, (ISketchSegment)orientLine, orientRel);
+                    }
+                    doc.ClearSelection2(true);
+                }
+                finally
+                {
+                    sk.AddToDB = false;
+                    swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevT);
+                }
+
+                ISketch? activeSk = sk.ActiveSketch;
+                int st = activeSk?.GetConstrainedStatus() ?? 0;
+                return new()
+                {
+                    ["created"] = "defined_polygon",
+                    ["sides"] = sides,
+                    ["inscribed_dia_m"] = diaM,
+                    ["dims_added"] = dims,
+                    ["origin_coincident"] = origOk,
+                    ["underdefined_count"] = CountUnderdefined(activeSk, st),
+                    ["constrained_status"] = st,
+                    ["is_fully_defined"] = st == (int)swConstrainedStatus_e.swFullyConstrained,
+                };
+            }
+            case "sketch_defined_profile":
+            {
+                if (!p.TryGetValue("points_mm", out var ptsEl) || ptsEl.ValueKind != JsonValueKind.Array || ptsEl.GetArrayLength() < 3)
+                {
+                    throw new ArgumentException("Parameter 'points_mm' must be an array of >= 3 [x_mm, y_mm] points.");
+                }
+                var ptsM = new List<(double X, double Y)>();
+                foreach (var pt in ptsEl.EnumerateArray())
+                {
+                    if (pt.ValueKind != JsonValueKind.Array || pt.GetArrayLength() < 2)
+                        throw new ArgumentException("Each point in 'points_mm' must be [x_mm, y_mm].");
+                    ptsM.Add((pt[0].GetDouble() * MmToM, pt[1].GetDouble() * MmToM));
+                }
+                double? revolveAxM = p.TryGetValue("revolve_axis_x_mm", out var axEl) && axEl.ValueKind == JsonValueKind.Number
+                    ? axEl.GetDouble() * MmToM
+                    : null;
+
+                string plane = GetString(p, "plane_name") ?? "Front Plane";
+                if (GetBool(p, "auto_sketch", true) && sk.ActiveSketch is null)
+                {
+                    ext.SelectByID2(plane, "PLANE", 0, 0, 0, false, 0, null, 0);
+                    sk.AddToDB = true;
+                    sk.InsertSketch(true);
+                }
+
+                int n = ptsM.Count;
+                int dims = 0;
+                bool origOk = false;
+                bool prevT = swApp.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
+                swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
+                try
+                {
+                    sk.AddToDB = true;
+                    var segs = new ISketchLine[n];
+                    for (int i = 0; i < n; i++)
+                    {
+                        var a = ptsM[i];
+                        var b = ptsM[(i + 1) % n];
+                        segs[i] = (ISketchLine)sk.CreateLine(a.X, a.Y, 0, b.X, b.Y, 0);
+                    }
+
+                    // Anchor p0 relative to Origin via exact horizontal/vertical construction legs (0 redundant DOFs)
+                    ISketchLine? anchorH = null, anchorV = null;
+                    double x0 = ptsM[0].X, y0 = ptsM[0].Y;
+                    if (Math.Abs(x0) >= 1e-6) anchorH = (ISketchLine)sk.CreateCenterLine(0, 0, 0, x0, 0, 0);
+                    if (Math.Abs(y0) >= 1e-6) anchorV = (ISketchLine)sk.CreateCenterLine(x0, 0, 0, x0, y0, 0);
+
+                    // Pre-create construction legs for any slanted edges 0..n-2
+                    var diagLegs = new (int Index, ISketchLine HLeg, ISketchLine VLeg)[n - 1];
+                    int diagCount = 0;
+                    for (int i = 0; i < n - 1; i++)
+                    {
+                        var a = ptsM[i];
+                        var b = ptsM[i + 1];
+                        if (Math.Abs(a.X - b.X) >= 1e-6 && Math.Abs(a.Y - b.Y) >= 1e-6)
+                        {
+                            var hLeg = (ISketchLine)sk.CreateCenterLine(a.X, a.Y, 0, b.X, a.Y, 0);
+                            var vLeg = (ISketchLine)sk.CreateCenterLine(b.X, a.Y, 0, b.X, b.Y, 0);
+                            diagLegs[diagCount++] = (i, hLeg, vLeg);
+                        }
+                    }
+
+                    ISketchLine? revAxis = null;
+                    double axisEndY = ptsM.Max(q => q.Y) + 0.008;
+                    if (Math.Abs(axisEndY - y0) < 0.005) axisEndY = y0 + 0.015;
+                    if (revolveAxM.HasValue)
+                    {
+                        revAxis = (ISketchLine)sk.CreateCenterLine(revolveAxM.Value, y0, 0, revolveAxM.Value, axisEndY, 0);
+                    }
+
+                    // Switch AddToDB=false before solving constraints & driving dimensions
+                    sk.AddToDB = false;
+
+                    // Close outer loop corners
+                    for (int i = 0; i < n; i++)
+                    {
+                        CoincidentPoints(doc, segs[i].GetEndPoint2(), segs[(i + 1) % n].GetStartPoint2());
+                    }
+
+                    // Constrain p0 to Origin
+                    if (anchorH is null && anchorV is null)
+                    {
+                        doc.ClearSelection2(true);
+                        if (segs[0].GetStartPoint2() is ISketchPoint p0) p0.Select4(false, null);
+                        origOk = SelectOriginPoint(ext, append: true);
+                        if (origOk) doc.SketchAddConstraints("sgCOINCIDENT");
+                    }
+                    else if (anchorH is not null && anchorV is null)
+                    {
+                        doc.ClearSelection2(true);
+                        if (anchorH.GetStartPoint2() is ISketchPoint hs) hs.Select4(false, null);
+                        origOk = SelectOriginPoint(ext, append: true);
+                        if (origOk) doc.SketchAddConstraints("sgCOINCIDENT");
+                        CoincidentPoints(doc, anchorH.GetEndPoint2(), segs[0].GetStartPoint2());
+                        AddSegmentConstraint(doc, (ISketchSegment)anchorH, "sgHORIZONTAL2D");
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)anchorH).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, x0 * 0.5, -0.005, Math.Abs(x0))) dims++;
+                    }
+                    else if (anchorH is null && anchorV is not null)
+                    {
+                        doc.ClearSelection2(true);
+                        if (anchorV.GetStartPoint2() is ISketchPoint vs) vs.Select4(false, null);
+                        origOk = SelectOriginPoint(ext, append: true);
+                        if (origOk) doc.SketchAddConstraints("sgCOINCIDENT");
+                        CoincidentPoints(doc, anchorV.GetEndPoint2(), segs[0].GetStartPoint2());
+                        AddSegmentConstraint(doc, (ISketchSegment)anchorV, "sgVERTICAL2D");
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)anchorV).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, -0.005, y0 * 0.5, Math.Abs(y0))) dims++;
+                    }
+                    else
+                    {
+                        doc.ClearSelection2(true);
+                        if (anchorH!.GetStartPoint2() is ISketchPoint hs) hs.Select4(false, null);
+                        origOk = SelectOriginPoint(ext, append: true);
+                        if (origOk) doc.SketchAddConstraints("sgCOINCIDENT");
+                        CoincidentPoints(doc, anchorH.GetEndPoint2(), anchorV!.GetStartPoint2());
+                        CoincidentPoints(doc, anchorV.GetEndPoint2(), segs[0].GetStartPoint2());
+                        AddSegmentConstraint(doc, (ISketchSegment)anchorH, "sgHORIZONTAL2D");
+                        AddSegmentConstraint(doc, (ISketchSegment)anchorV, "sgVERTICAL2D");
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)anchorH).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, x0 * 0.5, -0.005, Math.Abs(x0))) dims++;
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)anchorV).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, x0 + 0.005, y0 * 0.5, Math.Abs(y0))) dims++;
+                    }
+
+                    // Constrain step edges 0 .. n-2 (closing edge n-1 adds 0 DOFs)
+                    var diagMap = new Dictionary<int, (ISketchLine HLeg, ISketchLine VLeg)>();
+                    for (int k = 0; k < diagCount; k++) diagMap[diagLegs[k].Index] = (diagLegs[k].HLeg, diagLegs[k].VLeg);
+
+                    for (int i = 0; i < n - 1; i++)
+                    {
+                        var a = ptsM[i];
+                        var b = ptsM[i + 1];
+                        double dx = Math.Abs(b.X - a.X), dy = Math.Abs(b.Y - a.Y);
+                        if (dy < 1e-6)
+                        {
+                            AddSegmentConstraint(doc, (ISketchSegment)segs[i], "sgHORIZONTAL2D");
+                            doc.ClearSelection2(true);
+                            ((ISketchSegment)segs[i]).Select4(false, null);
+                            if (AddDrivingDimension(swApp, doc, (a.X + b.X) * 0.5, a.Y - 0.004, dx)) dims++;
+                        }
+                        else if (dx < 1e-6)
+                        {
+                            AddSegmentConstraint(doc, (ISketchSegment)segs[i], "sgVERTICAL2D");
+                            doc.ClearSelection2(true);
+                            ((ISketchSegment)segs[i]).Select4(false, null);
+                            if (AddDrivingDimension(swApp, doc, a.X + 0.004, (a.Y + b.Y) * 0.5, dy)) dims++;
+                        }
+                        else
+                        {
+                            var (hLeg, vLeg) = diagMap[i];
+                            CoincidentPoints(doc, hLeg.GetStartPoint2(), segs[i].GetStartPoint2());
+                            CoincidentPoints(doc, hLeg.GetEndPoint2(), vLeg.GetStartPoint2());
+                            CoincidentPoints(doc, vLeg.GetEndPoint2(), segs[i].GetEndPoint2());
+                            AddSegmentConstraint(doc, (ISketchSegment)hLeg, "sgHORIZONTAL2D");
+                            AddSegmentConstraint(doc, (ISketchSegment)vLeg, "sgVERTICAL2D");
+                            doc.ClearSelection2(true);
+                            ((ISketchSegment)hLeg).Select4(false, null);
+                            if (AddDrivingDimension(swApp, doc, (a.X + b.X) * 0.5, a.Y - 0.004, dx)) dims++;
+                            doc.ClearSelection2(true);
+                            ((ISketchSegment)vLeg).Select4(false, null);
+                            if (AddDrivingDimension(swApp, doc, b.X + 0.004, (a.Y + b.Y) * 0.5, dy)) dims++;
+                        }
+                    }
+
+                    // Constrain optional revolve axis centerline without overdefining
+                    if (revAxis is not null)
+                    {
+                        AddSegmentConstraint(doc, (ISketchSegment)revAxis, "sgVERTICAL2D");
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)revAxis).Select4(false, null);
+                        if (SelectOriginPoint(ext, append: true))
+                        {
+                            if (Math.Abs(revolveAxM!.Value) < 1e-6)
+                            {
+                                doc.SketchAddConstraints("sgCOINCIDENT");
+                            }
+                            else
+                            {
+                                if (AddDrivingDimension(swApp, doc, revolveAxM.Value * 0.5, (y0 + axisEndY) * 0.5, Math.Abs(revolveAxM.Value))) dims++;
+                            }
+                        }
+                        if (revAxis.GetStartPoint2() is ISketchPoint axS && segs[0].GetStartPoint2() is ISketchPoint pS)
+                        {
+                            doc.ClearSelection2(true);
+                            axS.Select4(false, null);
+                            pS.Select4(true, null);
+                            doc.SketchAddConstraints("sgHORIZONTALPOINTS2D");
+                        }
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)revAxis).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, revolveAxM!.Value - 0.005, (y0 + axisEndY) * 0.5, Math.Abs(axisEndY - y0))) dims++;
+                    }
+                    doc.ClearSelection2(true);
+                }
+                finally
+                {
+                    sk.AddToDB = false;
+                    swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevT);
+                }
+
+                ISketch? activeSk = sk.ActiveSketch;
+                int st = activeSk?.GetConstrainedStatus() ?? 0;
+                return new()
+                {
+                    ["created"] = "defined_profile",
+                    ["point_count"] = n,
+                    ["has_revolve_axis"] = revolveAxM.HasValue,
+                    ["dims_added"] = dims,
+                    ["origin_anchored"] = origOk,
+                    ["underdefined_count"] = CountUnderdefined(activeSk, st),
+                    ["constrained_status"] = st,
+                    ["is_fully_defined"] = st == (int)swConstrainedStatus_e.swFullyConstrained,
+                };
+            }
             case "select_by_id":
             {
                 bool ok = ext.SelectByID2(GetString(p, "name") ?? "", RequireString(p, "type"), GetDouble(p, "x_mm", 0) * MmToM, GetDouble(p, "y_mm", 0) * MmToM, GetDouble(p, "z_mm", 0) * MmToM, GetBool(p, "append", false), GetInt(p, "mark", 0), null, 0);
@@ -1146,14 +1555,23 @@ public sealed class SolidWorksDriver : IDisposable
             case "fillet":
             {
                 double rM = GetDouble(p, "radius_mm") * MmToM;
-                if (p.ContainsKey("ray_origin_mm") && p.ContainsKey("ray_dir")) {
+                bool prop = GetBool(p, "propagate_tangent", true);
+                if (p.ContainsKey("ray_origin_mm") && p.ContainsKey("ray_dir"))
+                {
                     double[] ro = GetDoubleArray3(p, "ray_origin_mm"), rd = GetDoubleArray3(p, "ray_dir");
                     doc.ClearSelection2(true);
-                    if (!ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], 2.5 * MmToM, GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES), false, 1, 0))
+                    if (!ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], GetDouble(p, "ray_radius_mm", 2.5) * MmToM, GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES), false, 1, 0))
                         throw new InvalidOperationException("Fillet SelectByRay missed target.");
                 }
-                doc.FeatureFillet2(rM, false, false, false, 0, 0, 0); doc.ClearSelection2(true);
-                return new() { ["fillet_radius_m"] = rM };
+                int opts = prop ? 195 : 194; // swFeatureFilletPropagate(1) + UniformRadius(2) + AttachEdges(64) + KeepFeatures(128)
+                object? featObj = fm.FeatureFillet3(
+                    opts, rM, 0.0, 0.0,
+                    (int)swFeatureFilletType_e.swFeatureFilletType_Simple,
+                    (int)swFilletOverFlowType_e.swFilletOverFlowType_Default,
+                    0, null, null, null, null, null, null, null);
+                doc.ClearSelection2(true);
+                string featName = featObj is IFeature ff ? ff.Name : "fillet";
+                return new() { ["feature"] = featName, ["fillet_radius_m"] = rM, ["propagate_tangent"] = prop };
             }
             case "shell":
             {
@@ -1161,9 +1579,7 @@ public sealed class SolidWorksDriver : IDisposable
                 if (p.TryGetValue("open_face_rays", out var arr) && arr.ValueKind == JsonValueKind.Array) {
                     doc.ClearSelection2(true); bool app = false;
                     foreach (var it in arr.EnumerateArray()) {
-                        var o = it.GetProperty("origin_mm"); var d = it.GetProperty("dir");
-                        if (!ext.SelectByRay(o[0].GetDouble() * MmToM, o[1].GetDouble() * MmToM, o[2].GetDouble() * MmToM, d[0].GetDouble(), d[1].GetDouble(), d[2].GetDouble(), 2.5 * MmToM, (int)swSelectType_e.swSelFACES, app, 1, 0))
-                            throw new InvalidOperationException("Shell SelectByRay missed face.");
+                        SelectByRayParam(ext, it, (int)swSelectType_e.swSelFACES, app, 1);
                         app = true;
                     }
                 }
@@ -1176,6 +1592,223 @@ public sealed class SolidWorksDriver : IDisposable
                 IFeature? f = fm.FeatureRevolve2(true, true, false, false, false, false, (int)swEndConditions_e.swEndCondBlind, 0, aR, 0, false, false, 0, 0, 0, 0, 0, GetBool(p, "merge", true), true, true);
                 if (f is null) throw new InvalidOperationException("FeatureRevolve2 returned null.");
                 return new() { ["feature"] = f.Name };
+            }
+            case "hole_wizard":
+            {
+                string rawHoleType = (GetString(p, "hole_type") ?? "counterbore").Trim().ToLowerInvariant();
+                int genType = rawHoleType switch
+                {
+                    "tap" or "tapped" => (int)swWzdGeneralHoleTypes_e.swWzdTap,
+                    "countersink" or "csink" => (int)swWzdGeneralHoleTypes_e.swWzdCounterSink,
+                    "hole" or "drill" or "simple" => (int)swWzdGeneralHoleTypes_e.swWzdHole,
+                    _ => p.TryGetValue("hole_type", out var htEl) && htEl.ValueKind == JsonValueKind.Number
+                        ? htEl.GetInt32()
+                        : (int)swWzdGeneralHoleTypes_e.swWzdCounterBore,
+                };
+                int stdIdx = GetInt(p, "standard", (int)swWzdHoleStandards_e.swStandardISO);
+                int defaultFastener = genType switch
+                {
+                    (int)swWzdGeneralHoleTypes_e.swWzdTap => (int)swWzdHoleStandardFastenerTypes_e.swStandardISOTappedHole,
+                    (int)swWzdGeneralHoleTypes_e.swWzdCounterSink => (int)swWzdHoleStandardFastenerTypes_e.swStandardISOCTSKFlatHead,
+                    (int)swWzdGeneralHoleTypes_e.swWzdHole => (int)swWzdHoleStandardFastenerTypes_e.swStandardISODrillSizes,
+                    _ => (int)swWzdHoleStandardFastenerTypes_e.swStandardISOSocketHeadCap,
+                };
+                int fastenerIdx = GetInt(p, "fastener_type", defaultFastener);
+                string size = GetString(p, "size") ?? "M4";
+                bool thru = GetBool(p, "through_all", false);
+                double defaultDiaMm = (size.ToUpperInvariant(), genType) switch
+                {
+                    ("M3", (int)swWzdGeneralHoleTypes_e.swWzdTap) => 2.5,
+                    ("M4", (int)swWzdGeneralHoleTypes_e.swWzdTap) => 3.3,
+                    ("M5", (int)swWzdGeneralHoleTypes_e.swWzdTap) => 4.2,
+                    ("M6", (int)swWzdGeneralHoleTypes_e.swWzdTap) => 5.0,
+                    ("M3", _) => 3.4,
+                    ("M4", _) => 4.5,
+                    ("M5", _) => 5.5,
+                    _ => 6.6,
+                };
+                double diaM = GetDouble(p, "diameter_mm", defaultDiaMm) * MmToM;
+                double depthM = GetDouble(p, "depth_mm", 12.0) * MmToM;
+                short endType = (short)(thru ? swEndConditions_e.swEndCondThroughAll : swEndConditions_e.swEndCondBlind);
+                if (p.TryGetValue("face_ray", out var frEl) && frEl.ValueKind == JsonValueKind.Object)
+                {
+                    doc.ClearSelection2(true);
+                    SelectByRayParam(ext, frEl, (int)swSelectType_e.swSelFACES, append: false, mark: 0);
+                }
+                IFeature? hw = fm.HoleWizard5(
+                    genType, stdIdx, fastenerIdx, size, endType,
+                    diaM, thru ? 0.0 : depthM, thru ? 0.0 : -1.0,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    "", false, true, true, true, true, false);
+                if (hw is null) throw new InvalidOperationException($"HoleWizard5 failed for size '{size}'.");
+                return new() { ["feature"] = hw.Name, ["size"] = size, ["hole_type"] = genType, ["diameter_m"] = diaM, ["through_all"] = thru };
+            }
+            case "linear_pattern":
+            {
+                int c1 = GetInt(p, "count_1", 2);
+                double s1M = GetDouble(p, "spacing_1_mm") * MmToM;
+                int c2 = GetInt(p, "count_2", 1);
+                double s2M = GetDouble(p, "spacing_2_mm", 0.0) * MmToM;
+                bool flip1 = GetBool(p, "flip_dir_1", false);
+                bool flip2 = GetBool(p, "flip_dir_2", false);
+                bool geomPat = GetBool(p, "geometry_pattern", false);
+                if (p.TryGetValue("dir1_ray", out var d1El) && d1El.ValueKind == JsonValueKind.Object)
+                {
+                    doc.ClearSelection2(true);
+                    SelectByRayParam(ext, d1El, (int)swSelectType_e.swSelEDGES, append: false, mark: 1);
+                    if (p.TryGetValue("dir2_ray", out var d2El) && d2El.ValueKind == JsonValueKind.Object)
+                        SelectByRayParam(ext, d2El, (int)swSelectType_e.swSelEDGES, append: true, mark: 2);
+                    if (GetString(p, "feature_name") is string fn)
+                        ext.SelectByID2(fn, "BODYFEATURE", 0, 0, 0, true, 4, null, 0);
+                }
+                IFeature? pat = fm.FeatureLinearPattern4(
+                    c1, s1M, c2, s2M, flip1, flip2, "NULL", "NULL",
+                    geomPat, false, false, false, false, false, false, false, false, false, 0.0, 0.0);
+                doc.ClearSelection2(true);
+                if (pat is null) throw new InvalidOperationException("FeatureLinearPattern4 returned null (verify direction edge Mark=1 and feature Mark=4).");
+                return new() { ["feature"] = pat.Name, ["count_1"] = c1, ["spacing_1_m"] = s1M };
+            }
+            case "circular_pattern":
+            {
+                int cnt = GetInt(p, "count", 4);
+                double angRad = GetDouble(p, "total_angle_deg", 360.0) * Math.PI / 180.0;
+                bool eqSp = GetBool(p, "equal_spacing", true);
+                bool flipDir = GetBool(p, "flip_dir", false);
+                bool geomPat = GetBool(p, "geometry_pattern", false);
+                bool needClear = false;
+                if (p.TryGetValue("axis_ray", out var axRay) && axRay.ValueKind == JsonValueKind.Object)
+                {
+                    doc.ClearSelection2(true);
+                    SelectByRayParam(ext, axRay, (int)swSelectType_e.swSelFACES, append: false, mark: 1);
+                    needClear = true;
+                }
+                else if (GetString(p, "axis_name") is string axName)
+                {
+                    doc.ClearSelection2(true);
+                    ext.SelectByID2(axName, "AXIS", 0, 0, 0, false, 1, null, 0);
+                    needClear = true;
+                }
+                if (GetString(p, "feature_name") is string fName)
+                {
+                    ext.SelectByID2(fName, "BODYFEATURE", 0, 0, 0, needClear, 4, null, 0);
+                }
+                IFeature? pat = fm.FeatureCircularPattern4(cnt, angRad, flipDir, "NULL", geomPat, eqSp, false);
+                doc.ClearSelection2(true);
+                if (pat is null) throw new InvalidOperationException("FeatureCircularPattern4 returned null (verify axis/cylinder Mark=1 and feature Mark=4).");
+                return new() { ["feature"] = pat.Name, ["count"] = cnt, ["total_angle_rad"] = angRad };
+            }
+            case "mirror_feature":
+            {
+                bool mirrorBody = GetBool(p, "mirror_body", false);
+                bool geomPat = GetBool(p, "geometry_pattern", false);
+                bool merge = GetBool(p, "merge", true);
+                if (GetString(p, "plane_name") is string plName)
+                {
+                    doc.ClearSelection2(true);
+                    ext.SelectByID2(plName, "PLANE", 0, 0, 0, false, 2, null, 0);
+                    if (GetString(p, "feature_name") is string fn)
+                    {
+                        ext.SelectByID2(fn, mirrorBody ? "SOLIDBODY" : "BODYFEATURE", 0, 0, 0, true, mirrorBody ? 256 : 1, null, 0);
+                    }
+                }
+                IFeature? mf = fm.InsertMirrorFeature2(mirrorBody, geomPat, merge, false, 0);
+                doc.ClearSelection2(true);
+                if (mf is null) throw new InvalidOperationException("InsertMirrorFeature2 returned null (verify plane Mark=2 and feature Mark=1 / body Mark=256).");
+                return new() { ["feature"] = mf.Name, ["merge"] = merge, ["mirror_body"] = mirrorBody };
+            }
+            case "sweep_boss":
+            {
+                bool merge = GetBool(p, "merge", true);
+                bool circ = GetBool(p, "circular_profile", false);
+                double circDiaM = GetDouble(p, "circular_profile_dia_mm", 0.0) * MmToM;
+                if (GetString(p, "profile_name") is string prof && GetString(p, "path_name") is string path)
+                {
+                    doc.ClearSelection2(true);
+                    ext.SelectByID2(prof, "SKETCH", 0, 0, 0, false, 1, null, 0);
+                    ext.SelectByID2(path, "SKETCH", 0, 0, 0, true, 4, null, 0);
+                }
+                IFeature? swp = fm.InsertProtrusionSwept4(false, false, 0, false, false, 0, 0, false, 0, 0, 0, 0, merge, true, true, 0, true, circ, circDiaM, 0);
+                doc.ClearSelection2(true);
+                if (swp is null) throw new InvalidOperationException("InsertProtrusionSwept4 returned null (verify profile Mark=1 and path Mark=4).");
+                return new() { ["feature"] = swp.Name, ["circular_profile"] = circ };
+            }
+            case "loft_boss":
+            {
+                bool closed = GetBool(p, "closed", false);
+                bool merge = GetBool(p, "merge", true);
+                if (p.TryGetValue("profile_names", out var profArr) && profArr.ValueKind == JsonValueKind.Array)
+                {
+                    doc.ClearSelection2(true);
+                    bool app = false;
+                    foreach (var it in profArr.EnumerateArray())
+                    {
+                        if (it.ValueKind == JsonValueKind.String && it.GetString() is string pn)
+                        {
+                            ext.SelectByID2(pn, "SKETCH", 0, 0, 0, app, 1, null, 0);
+                            app = true;
+                        }
+                    }
+                }
+                IFeature? loft = fm.InsertProtrusionBlend2(closed, true, false, 1.0, 0, 0, 0, 0, true, true, false, 0, 0, 0, merge, true, true, 0);
+                doc.ClearSelection2(true);
+                if (loft is null) throw new InvalidOperationException("InsertProtrusionBlend2 returned null (verify ordered profiles Mark=1).");
+                return new() { ["feature"] = loft.Name, ["closed"] = closed };
+            }
+            case "create_ref_plane":
+            {
+                string basePlane = GetString(p, "base_plane") ?? "Front Plane";
+                double offM = GetDouble(p, "offset_mm", 10.0) * MmToM;
+                double angRad = GetDouble(p, "angle_deg", 0.0) * Math.PI / 180.0;
+                bool flip = GetBool(p, "flip", false);
+                doc.ClearSelection2(true);
+                if (!ext.SelectByID2(basePlane, "PLANE", 0, 0, 0, false, 0, null, 0))
+                    throw new InvalidOperationException($"Base plane '{basePlane}' not found.");
+                int c1, c2 = 0;
+                double v1, v2 = 0;
+                if (Math.Abs(angRad) > 1e-6)
+                {
+                    if (GetString(p, "axis_name") is string axName)
+                        ext.SelectByID2(axName, "AXIS", 0, 0, 0, true, 0, null, 0);
+                    c1 = (int)swRefPlaneReferenceConstraints_e.swRefPlaneReferenceConstraint_Angle;
+                    v1 = angRad;
+                    c2 = (int)swRefPlaneReferenceConstraints_e.swRefPlaneReferenceConstraint_Coincident;
+                }
+                else
+                {
+                    c1 = (int)swRefPlaneReferenceConstraints_e.swRefPlaneReferenceConstraint_Distance
+                        | (flip || offM < 0 ? (int)swRefPlaneReferenceConstraints_e.swRefPlaneReferenceConstraint_OptionFlip : 0);
+                    v1 = Math.Abs(offM);
+                }
+                object? refObj = fm.InsertRefPlane(c1, v1, c2, v2, 0, 0.0);
+                doc.ClearSelection2(true);
+                if (refObj is not IFeature refFeat)
+                    throw new InvalidOperationException("InsertRefPlane returned null.");
+                if (GetString(p, "name") is string customName && !string.IsNullOrWhiteSpace(customName))
+                {
+                    refFeat.Name = customName;
+                }
+                return new() { ["feature"] = refFeat.Name, ["base_plane"] = basePlane, ["offset_m"] = offM, ["angle_rad"] = angRad };
+            }
+            case "create_ref_axis":
+            {
+                bool twoPlanes = GetBool(p, "two_planes", true);
+                if (p.TryGetValue("face_ray", out var frEl) && frEl.ValueKind == JsonValueKind.Object)
+                {
+                    doc.ClearSelection2(true);
+                    SelectByRayParam(ext, frEl, (int)swSelectType_e.swSelFACES, append: false, mark: 0);
+                    twoPlanes = false;
+                }
+                else if (GetString(p, "plane_1") is string p1 && GetString(p, "plane_2") is string p2)
+                {
+                    doc.ClearSelection2(true);
+                    ext.SelectByID2(p1, "PLANE", 0, 0, 0, false, 0, null, 0);
+                    ext.SelectByID2(p2, "PLANE", 0, 0, 0, true, 0, null, 0);
+                    twoPlanes = true;
+                }
+                bool ok = doc.InsertAxis2(twoPlanes);
+                doc.ClearSelection2(true);
+                if (!ok) throw new InvalidOperationException("InsertAxis2 returned false (select cylindrical face or two planes).");
+                return new() { ["axis_created"] = true, ["two_planes"] = twoPlanes };
             }
             case "sketch_slot":
             {
@@ -1477,10 +2110,19 @@ public sealed class SolidWorksDriver : IDisposable
 
             case "chamfer":
             {
-                double wM = GetDouble(p, "width_mm") * MmToM;
+                double wM = (p.ContainsKey("distance_mm") ? GetDouble(p, "distance_mm") : GetDouble(p, "width_mm")) * MmToM;
                 double aRad = GetDouble(p, "angle_deg", 45) * Math.PI / 180.0;
-                fm.InsertFeatureChamfer(4, 1, wM, aRad, 0, 0, 0, 0);
-                return new() { ["feature"] = "chamfer", ["width_m"] = wM };
+                if (p.ContainsKey("ray_origin_mm") && p.ContainsKey("ray_dir"))
+                {
+                    double[] ro = GetDoubleArray3(p, "ray_origin_mm"), rd = GetDoubleArray3(p, "ray_dir");
+                    doc.ClearSelection2(true);
+                    if (!ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], GetDouble(p, "ray_radius_mm", 2.5) * MmToM, GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES), false, 0, 0))
+                        throw new InvalidOperationException("Chamfer SelectByRay missed target.");
+                }
+                IFeature? chFeat = fm.InsertFeatureChamfer(4, 1, wM, aRad, 0, 0, 0, 0);
+                doc.ClearSelection2(true);
+                if (chFeat is null) throw new InvalidOperationException("InsertFeatureChamfer returned null (verify selected face/edge).");
+                return new() { ["feature"] = chFeat.Name, ["distance_m"] = wM, ["angle_rad"] = aRad };
             }
 
             case "set_global_variable":
@@ -1552,19 +2194,34 @@ public sealed class SolidWorksDriver : IDisposable
                 if (comp is null) throw new InvalidOperationException($"AddComponent5 returned null for '{cpath}'.");
                 if (swApp.GetMathUtility() is IMathUtility mathUtil)
                 {
-                    double[] xformData = new double[]
+                    bool wasFixed = comp.IsFixed();
+                    if (!wasFixed || xm != 0.0 || ym != 0.0 || zm != 0.0)
                     {
-                        1.0, 0.0, 0.0,
-                        0.0, 1.0, 0.0,
-                        0.0, 0.0, 1.0,
-                        xm, ym, zm,
-                        1.0,
-                        0.0, 0.0, 0.0
-                    };
-                    if (mathUtil.CreateTransform(xformData) is MathTransform xform)
-                    {
-                        comp.Transform2 = xform;
-                        doc.ForceRebuild3(false);
+                        if (wasFixed)
+                        {
+                            comp.Select4(false, null, false);
+                            asm.UnfixComponent();
+                        }
+                        double[] xformData = new double[]
+                        {
+                            1.0, 0.0, 0.0,
+                            0.0, 1.0, 0.0,
+                            0.0, 0.0, 1.0,
+                            xm, ym, zm,
+                            1.0,
+                            0.0, 0.0, 0.0
+                        };
+                        if (mathUtil.CreateTransform(xformData) is MathTransform xform)
+                        {
+                            comp.Transform2 = xform;
+                            doc.ForceRebuild3(false);
+                        }
+                        if (wasFixed)
+                        {
+                            comp.Select4(false, null, false);
+                            asm.FixComponent();
+                            doc.ClearSelection2(true);
+                        }
                     }
                 }
                 return new() { ["component_name"] = comp.Name2, ["origin_m"] = new[] { xm, ym, zm } };
@@ -1633,23 +2290,42 @@ public sealed class SolidWorksDriver : IDisposable
                 double rayRadM = GetDouble(p, "ray_radius_mm", 1.0) * MmToM;
                 int typeWanted = GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES);
                 int align = GetInt(p, "alignment", 0);
+                bool flip = GetBool(p, "flip", false);
                 double distM = GetDouble(p, "distance_mm", 0) * MmToM;
+                double minM = GetDouble(p, "min_mm", 0) * MmToM;
+                double maxM = GetDouble(p, "max_mm", 0) * MmToM;
+                double gA = GetDouble(p, "gear_ratio_a", 1.0);
+                double gB = GetDouble(p, "gear_ratio_b", 1.0);
                 double angRad = GetDouble(p, "angle_deg", 0) * Math.PI / 180.0;
+                double minAng = GetDouble(p, "min_angle_deg", 0) * Math.PI / 180.0;
+                double maxAng = GetDouble(p, "max_angle_deg", 0) * Math.PI / 180.0;
 
                 doc.ClearSelection2(true);
                 bool hit1 = ext.SelectByRay(r1o[0] * MmToM, r1o[1] * MmToM, r1o[2] * MmToM, r1d[0], r1d[1], r1d[2], rayRadM, typeWanted, false, 1, 0);
                 if (!hit1) throw new InvalidOperationException($"SelectByRay #1 missed target face at ({r1o[0]}, {r1o[1]}, {r1o[2]}) mm dir ({r1d[0]}, {r1d[1]}, {r1d[2]}).");
                 bool hit2 = ext.SelectByRay(r2o[0] * MmToM, r2o[1] * MmToM, r2o[2] * MmToM, r2d[0], r2d[1], r2d[2], rayRadM, typeWanted, true, 1, 0);
                 if (!hit2) throw new InvalidOperationException($"SelectByRay #2 missed target face at ({r2o[0]}, {r2o[1]}, {r2o[2]}) mm dir ({r2d[0]}, {r2d[1]}, {r2d[2]}).");
+                if (p.TryGetValue("ray3_origin_mm", out _) && p.TryGetValue("ray3_dir", out _))
+                {
+                    double[] r3o = GetDoubleArray3(p, "ray3_origin_mm"), r3d = GetDoubleArray3(p, "ray3_dir");
+                    if (!ext.SelectByRay(r3o[0] * MmToM, r3o[1] * MmToM, r3o[2] * MmToM, r3d[0], r3d[1], r3d[2], rayRadM, typeWanted, true, 1, 0))
+                        throw new InvalidOperationException($"SelectByRay #3 missed target face at ({r3o[0]}, {r3o[1]}, {r3o[2]}) mm.");
+                }
+                if (p.TryGetValue("ray4_origin_mm", out _) && p.TryGetValue("ray4_dir", out _))
+                {
+                    double[] r4o = GetDoubleArray3(p, "ray4_origin_mm"), r4d = GetDoubleArray3(p, "ray4_dir");
+                    if (!ext.SelectByRay(r4o[0] * MmToM, r4o[1] * MmToM, r4o[2] * MmToM, r4d[0], r4d[1], r4d[2], rayRadM, typeWanted, true, 1, 0))
+                        throw new InvalidOperationException($"SelectByRay #4 missed target face at ({r4o[0]}, {r4o[1]}, {r4o[2]}) mm.");
+                }
 
-                IMate2? mate = asm.AddMate5(mId, align, false, distM, 0, 0, 1, 1, angRad, 0, 0, false, false, 0, out int err);
+                IMate2? mate = asm.AddMate5(mId, align, flip, distM, minM, maxM, gA, gB, angRad, minAng, maxAng, false, false, 0, out int err);
                 doc.ClearSelection2(true);
                 doc.ForceRebuild3(false);
                 if (mate is null || err != (int)swAddMateError_e.swAddMateError_NoError)
                 {
                     throw new InvalidOperationException($"AddMate5 ({mName}) failed (mate={(mate is null ? "null" : "ok")}, error_status={err}).");
                 }
-                return new() { ["mate_added"] = mName, ["error_status"] = err, ["hit1"] = hit1, ["hit2"] = hit2 };
+                return new() { ["mate_added"] = mName, ["mate_type_id"] = mId, ["error_status"] = err, ["hit1"] = hit1, ["hit2"] = hit2 };
             }
 
             case "set_view":
@@ -1882,6 +2558,56 @@ public sealed class SolidWorksDriver : IDisposable
         s1.Select4(false, null);
         s2.Select4(true, null);
         doc.SketchAddConstraints("sgTANGENT");
+    }
+
+    private static void AddSegmentConstraint(IModelDoc2 doc, ISketchSegment seg, string constraint)
+    {
+        doc.ClearSelection2(true);
+        seg.Select4(false, null);
+        doc.SketchAddConstraints(constraint);
+    }
+
+    private static bool SelectOriginPoint(IModelDocExtension ext, bool append)
+        => ext.SelectByID2("Point1@Origin", "EXTSKETCHPOINT", 0, 0, 0, append, 0, null, 0)
+        || ext.SelectByID2("", "EXTSKETCHPOINT", 0, 0, 0, append, 0, null, 0);
+
+    private static int CountUnderdefined(ISketch? activeSk, int constrainedStatus)
+    {
+        if (constrainedStatus == (int)swConstrainedStatus_e.swFullyConstrained || activeSk is null)
+            return 0;
+        int count = 0;
+        if (activeSk.GetSketchPoints2() is object[] pts)
+        {
+            foreach (var obj in pts)
+                if (obj is ISketchPoint sp && sp.Status == (int)swConstrainedStatus_e.swUnderConstrained)
+                    count++;
+        }
+        if (activeSk.GetSketchSegments() is object[] segs)
+        {
+            foreach (var obj in segs)
+                if (obj is ISketchSegment ss && ss.Status == (int)swConstrainedStatus_e.swUnderConstrained)
+                    count++;
+        }
+        return count;
+    }
+
+    private static void SelectByRayParam(IModelDocExtension ext, JsonElement rayObj, int defaultTypeWanted, bool append, int mark)
+    {
+        var o = rayObj.GetProperty("origin_mm");
+        var d = rayObj.GetProperty("dir");
+        double radM = rayObj.TryGetProperty("ray_radius_mm", out var rr) && rr.ValueKind == JsonValueKind.Number
+            ? rr.GetDouble() * MmToM
+            : 2.5 * MmToM;
+        int tw = rayObj.TryGetProperty("type_wanted", out var twEl) && twEl.ValueKind == JsonValueKind.Number
+            ? twEl.GetInt32()
+            : defaultTypeWanted;
+        if (!ext.SelectByRay(
+            o[0].GetDouble() * MmToM, o[1].GetDouble() * MmToM, o[2].GetDouble() * MmToM,
+            d[0].GetDouble(), d[1].GetDouble(), d[2].GetDouble(),
+            radM, tw, append, mark, 0))
+        {
+            throw new InvalidOperationException($"SelectByRay missed target at ({o[0].GetDouble()}, {o[1].GetDouble()}, {o[2].GetDouble()}) mm.");
+        }
     }
 
     private static double[] GetDoubleArray3(Dictionary<string, JsonElement> p, string key)

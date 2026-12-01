@@ -464,3 +464,38 @@ def test_fourbar_catalog_and_python_executor_actions() -> None:
     assert cleaned.data["closed_count"] == 2
     assert set(cleaned.data["closed_titles"]) == {"Part11", "Link3_Coupler.SLDPRT"}
     assert cleaned.data["kept_titles"] == ["FourBar_CrankRocker.SLDASM"]
+
+
+def test_v070_catalog_registers_all_sketch_feature_and_mate_actions() -> None:
+    expected = {
+        "sketch_defined_circle",
+        "sketch_defined_rectangle",
+        "sketch_defined_polygon",
+        "sketch_defined_profile",
+        "select_by_id",
+        "select_by_ray",
+        "fillet",
+        "chamfer",
+        "shell",
+        "revolve_boss",
+        "hole_wizard",
+        "linear_pattern",
+        "circular_pattern",
+        "mirror_feature",
+        "sweep_boss",
+        "loft_boss",
+        "create_ref_plane",
+        "create_ref_axis",
+        "add_mate",
+        "add_mate_by_ray",
+    }
+    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG
+
+    by_name = {a.name: a for a in SOLIDWORKS_ACTION_CATALOG}
+    assert expected.issubset(by_name.keys())
+    assert "draft_outward" in by_name["extrude_boss"].params_schema
+    assert "ray_origin_mm" in by_name["fillet"].params_schema
+    assert "distance_mm" in by_name["chamfer"].params_schema
+    assert "open_face_rays" in by_name["shell"].params_schema
+    assert "revolve_axis_x_mm" in by_name["sketch_defined_profile"].params_schema
+    assert "screw" in by_name["add_mate"].summary and "limit_angle" in by_name["add_mate"].summary
