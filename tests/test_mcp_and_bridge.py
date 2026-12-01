@@ -134,7 +134,7 @@ def test_solidworks_bridge_inspect_and_step_export_preserves_preferences(tmp_pat
     assert pref_store[203] == 203
 
 
-def test_mcp_server_exposes_13_tools_and_runs_end_to_end(tmp_path: Path) -> None:
+def test_mcp_server_exposes_16_tools_and_runs_end_to_end(tmp_path: Path) -> None:
     server = create_server()
     tools = asyncio.run(server.list_tools())
     tool_names = {t.name for t in tools}
@@ -152,6 +152,9 @@ def test_mcp_server_exposes_13_tools_and_runs_end_to_end(tmp_path: Path) -> None
         "plan_assembly_blueprint",
         "inspect_assembly_context",
         "plan_assembly_change",
+        "discover_solidworks_actions",
+        "execute_solidworks_action",
+        "capture_solidworks_visual",
     }
 
     # 1. clarify_design_intent

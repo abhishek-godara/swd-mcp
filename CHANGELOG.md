@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-01
+
+### Added
+- **Unified SolidWorks Action Catalog (`sw_cad_ai.bridge.sw_catalog`):** Added 54 structured action definitions across all 8 workbenches (`document`, `sketch_2d_3d`, `solid_features`, `surface_and_ref`, `equations_parametric`, `sheet_metal`, `assembly_mates`, `visual_and_analysis`) with `discover_solidworks_actions()` for low-token dynamic discovery.
+- **Hardened Live SolidWorks Executor (`sw_cad_ai.bridge.sw_executor`):** Implemented `SolidWorksExecutor` on top of fail-closed `SolidWorksBridge` (`GetActiveObject` + `Dispatch` fallback) covering document lifecycle, 2D/3D sketching (`AddToDB=True` enforced), solid & surface features (`InsertFeatureChamfer`, `HoleWizard5`, `FeatureExtrusion2`, `FeatureCut4`, `FeatureRevolve2`, `FeatureFillet3`, patterns, sweeps, lofts, ref planes/axes), `IEquationMgr` + `ForceRebuild3`, sheet metal flanges/flat-pattern, assembly mates (`coincident`/`concentric`/`parallel`/`perpendicular`/`distance`/`angle`/`gear`/`limit`) & `InterferenceDetectionManager`, and view controls — enforcing MMGS `mm -> m` and `deg -> rad` conversions, post-action `GetWhatsWrong` verification, and automatic `EditUndo2` rollback (`ExecutionStatus.ROLLED_BACK`).
+- **Live Visual Lookback (`sw_cad_ai.bridge.sw_visual`):** Implemented `capture_solidworks_visual()` cycling standard views with `ViewZoomtofit2` + `GraphicsRedraw2`, `SaveBMP` -> PNG conversion (via Pillow), `IBody2::GetMassProperties`, bounding box (`GetPartBox`/`GetBox`), and `GetWhatsWrong` summary.
+- **MCP Surface (`sw_cad_ai.mcp_server.server`):** Exposed `discover_solidworks_actions`, `execute_solidworks_action`, and `capture_solidworks_visual` (16 total tools) and updated `senior_solidworks_mentor` prompt to drive the Plan -> Discover -> Execute Live -> Visual Lookback -> Rollback/Fix -> Audit loop.
+- **Verification:** Added comprehensive suite `tests/test_sw_executor_and_visual.py`.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

@@ -1,0 +1,775 @@
+"""Structured, searchable catalog of 50+ SolidWorks actions across 8 workbenches."""
+
+import re
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+WorkbenchName = Literal[
+    "document",
+    "sketch_2d_3d",
+    "solid_features",
+    "surface_and_ref",
+    "equations_parametric",
+    "sheet_metal",
+    "assembly_mates",
+    "visual_and_analysis",
+]
+
+ALL_WORKBENCHES: tuple[WorkbenchName, ...] = (
+    "document",
+    "sketch_2d_3d",
+    "solid_features",
+    "surface_and_ref",
+    "equations_parametric",
+    "sheet_metal",
+    "assembly_mates",
+    "visual_and_analysis",
+)
+
+_TOKEN_RE = re.compile(r"[a-z0-9_]+")
+
+
+class SolidWorksActionSpec(BaseModel):
+    """Schema & pitfall metadata for a single live SolidWorks automation action."""
+
+    name: str
+    workbench: WorkbenchName
+    summary: str
+    params_schema: dict[str, Any]
+    units: str
+    example: dict[str, Any]
+    pitfalls: list[str] = Field(default_factory=list)
+
+
+class DiscoveryResult(BaseModel):
+    """Compact dynamic action discovery response for low-token MCP usage."""
+
+    query: str
+    workbench: WorkbenchName | None = None
+    total_catalog_actions: int
+    available_workbenches: list[str]
+    matches: list[SolidWorksActionSpec] = Field(default_factory=list)
+
+
+def _act(
+    name: str,
+    workbench: WorkbenchName,
+    summary: str,
+    params_schema: dict[str, Any],
+    units: str,
+    example: dict[str, Any],
+    pitfalls: list[str],
+) -> SolidWorksActionSpec:
+    return SolidWorksActionSpec(
+        name=name,
+        workbench=workbench,
+        summary=summary,
+        params_schema=params_schema,
+        units=units,
+        example=example,
+        pitfalls=pitfalls,
+    )
+
+
+SOLIDWORKS_ACTION_CATALOG: tuple[SolidWorksActionSpec, ...] = (
+    # --- 1. document (6) ---
+    _act(
+        "new_part",
+        "document",
+        "Create a new SolidWorks Part document using default or explicit .prtdot template.",
+        {"template_path": {"type": "string", "required": False}},
+        "N/A",
+        {"action": "new_part", "params": {}},
+        ["Reads template index 8 (swDefaultTemplatePart); fails closed if no template found."],
+    ),
+    _act(
+        "new_assembly",
+        "document",
+        "Create a new SolidWorks Assembly document using default or explicit .asmdot template.",
+        {"template_path": {"type": "string", "required": False}},
+        "N/A",
+        {"action": "new_assembly", "params": {}},
+        ["Reads template index 9 (swDefaultTemplateAssembly)."],
+    ),
+    _act(
+        "open_doc",
+        "document",
+        "Open an existing .SLDPRT, .SLDASM, or .SLDDRW file via OpenDoc6.",
+        {
+            "path": {"type": "string", "required": True},
+            "doc_type": {"type": "integer", "required": False, "default": 1},
+            "silent": {"type": "boolean", "required": False, "default": True},
+        },
+        "N/A",
+        {"action": "open_doc", "params": {"path": "D:\\CAD\\Bracket.SLDPRT"}},
+        ["Infer doc_type from .sldprt (1), .sldasm (2), .slddrw (3); never pass missing paths."],
+    ),
+    _act(
+        "save_doc",
+        "document",
+        "Save active SolidWorks document (or SaveAs3 to new path).",
+        {"path": {"type": "string", "required": False}},
+        "N/A",
+        {"action": "save_doc", "params": {"path": "D:\\CAD\\Bracket_v2.SLDPRT"}},
+        ["Requires ActiveDoc; if unsaved and path omitted, SolidWorks Save3 may prompt."],
+    ),
+    _act(
+        "export_step",
+        "document",
+        "Export active document to STEP AP214/AP242 while restoring swStepAP preference.",
+        {
+            "output_path": {"type": "string", "required": True},
+            "step_ap": {"type": "integer", "required": False, "default": 214},
+        },
+        "N/A",
+        {"action": "export_step", "params": {"output_path": "D:\\CAD\\out.step", "step_ap": 214}},
+        ["Restores global swStepAP integer preference 203 in finally block."],
+    ),
+    _act(
+        "rebuild",
+        "document",
+        "Force-rebuild active model (ForceRebuild3) and inspect GetWhatsWrong items.",
+        {"top_only": {"type": "boolean", "required": False, "default": False}},
+        "N/A",
+        {"action": "rebuild", "params": {"top_only": False}},
+        ["ForceRebuild3(True) re-tessellates B-Rep edges but clears live UI selection."],
+    ),
+    # --- 2. sketch_2d_3d (11) ---
+    _act(
+        "start_sketch",
+        "sketch_2d_3d",
+        "Select datum plane/face and enter 2D or 3D sketch mode with AddToDB=True.",
+        {
+            "plane_name": {"type": "string", "required": False, "default": "Front Plane"},
+            "is_3d": {"type": "boolean", "required": False, "default": False},
+        },
+        "N/A",
+        {"action": "start_sketch", "params": {"plane_name": "Top Plane"}},
+        ["Always enable SketchManager.AddToDB=True for coordinate fidelity; non-English templates may rename planes."],
+    ),
+    _act(
+        "sketch_rectangle",
+        "sketch_2d_3d",
+        "Create corner or center rectangle in active sketch with AddToDB=True.",
+        {
+            "x1_mm": {"type": "number", "required": True},
+            "y1_mm": {"type": "number", "required": True},
+            "x2_mm": {"type": "number", "required": True},
+            "y2_mm": {"type": "number", "required": True},
+            "centered": {"type": "boolean", "required": False, "default": False},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_rectangle", "params": {"x1_mm": 0, "y1_mm": 0, "x2_mm": 40, "y2_mm": 25, "centered": True}},
+        ["All coordinates are converted mm -> m (/1000.0); AddToDB=True prevents snap drift."],
+    ),
+    _act(
+        "sketch_circle",
+        "sketch_2d_3d",
+        "Create a circle by center and radius (or diameter) in active sketch.",
+        {
+            "cx_mm": {"type": "number", "required": True},
+            "cy_mm": {"type": "number", "required": True},
+            "radius_mm": {"type": "number", "required": False},
+            "diameter_mm": {"type": "number", "required": False},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_circle", "params": {"cx_mm": 0, "cy_mm": 0, "diameter_mm": 22.0}},
+        ["Supply either radius_mm or diameter_mm; AddToDB=True enforced."],
+    ),
+    _act(
+        "sketch_line",
+        "sketch_2d_3d",
+        "Create a 2D or 3D line segment between two points.",
+        {
+            "x1_mm": {"type": "number", "required": True},
+            "y1_mm": {"type": "number", "required": True},
+            "z1_mm": {"type": "number", "required": False, "default": 0.0},
+            "x2_mm": {"type": "number", "required": True},
+            "y2_mm": {"type": "number", "required": True},
+            "z2_mm": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_line", "params": {"x1_mm": 0, "y1_mm": 0, "x2_mm": 50, "y2_mm": 0}},
+        ["Zero-length lines fail silently; verify endpoints differ."],
+    ),
+    _act(
+        "sketch_arc",
+        "sketch_2d_3d",
+        "Create a center-start-end arc in the active sketch.",
+        {
+            "cx_mm": {"type": "number", "required": True},
+            "cy_mm": {"type": "number", "required": True},
+            "x1_mm": {"type": "number", "required": True},
+            "y1_mm": {"type": "number", "required": True},
+            "x2_mm": {"type": "number", "required": True},
+            "y2_mm": {"type": "number", "required": True},
+            "direction": {"type": "integer", "required": False, "default": 1},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_arc", "params": {"cx_mm": 0, "cy_mm": 0, "x1_mm": 10, "y1_mm": 0, "x2_mm": 0, "y2_mm": 10}},
+        ["direction=1 for CCW, -1 for CW."],
+    ),
+    _act(
+        "sketch_spline",
+        "sketch_2d_3d",
+        "Create a smooth spline through a list of (x, y, z) points in mm.",
+        {"points_mm": {"type": "array", "required": True}},
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_spline", "params": {"points_mm": [[0, 0, 0], [15, 8, 0], [30, 0, 0]]}},
+        ["Requires at least 2 distinct points; wrap flat point list in VT_ARRAY|VT_R8 if needed."],
+    ),
+    _act(
+        "sketch_centerline",
+        "sketch_2d_3d",
+        "Create a construction centerline between two points for revolve axes or symmetry.",
+        {
+            "x1_mm": {"type": "number", "required": True},
+            "y1_mm": {"type": "number", "required": True},
+            "x2_mm": {"type": "number", "required": True},
+            "y2_mm": {"type": "number", "required": True},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_centerline", "params": {"x1_mm": 0, "y1_mm": -20, "x2_mm": 0, "y2_mm": 40}},
+        ["Required as axis of revolution before calling revolve_boss or revolve_cut."],
+    ),
+    _act(
+        "sketch_slot",
+        "sketch_2d_3d",
+        "Create a straight slot (CreateSlot) defined by two center points and width.",
+        {
+            "x1_mm": {"type": "number", "required": True},
+            "y1_mm": {"type": "number", "required": True},
+            "x2_mm": {"type": "number", "required": True},
+            "y2_mm": {"type": "number", "required": True},
+            "width_mm": {"type": "number", "required": True},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sketch_slot", "params": {"x1_mm": 0, "y1_mm": 0, "x2_mm": 15, "y2_mm": 0, "width_mm": 6.6}},
+        ["Use slots instead of round holes when eliminating redundant mate overconstraints."],
+    ),
+    _act(
+        "add_sketch_relation",
+        "sketch_2d_3d",
+        "Add a geometric relation (e.g., sgHORIZONTAL2D, sgCOINCIDENT, sgCONCENTRIC) to selected entities.",
+        {"relation_type": {"type": "string", "required": True}},
+        "N/A",
+        {"action": "add_sketch_relation", "params": {"relation_type": "sgHORIZONTAL2D"}},
+        ["Select target sketch entities before calling SketchAddConstraints."],
+    ),
+    _act(
+        "add_dimension",
+        "sketch_2d_3d",
+        "Place and optionally set a driving dimension on selected sketch entity.",
+        {
+            "value_mm": {"type": "number", "required": True},
+            "x_mm": {"type": "number", "required": False, "default": 10.0},
+            "y_mm": {"type": "number", "required": False, "default": 10.0},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "add_dimension", "params": {"value_mm": 25.0, "x_mm": 12.0, "y_mm": 18.0}},
+        ["Avoid overdefining an already constrained sketch; check GetConstrainedStatus."],
+    ),
+    _act(
+        "exit_sketch",
+        "sketch_2d_3d",
+        "Close active sketch cleanly via InsertSketch(True) and restore AddToDB.",
+        {},
+        "N/A",
+        {"action": "exit_sketch", "params": {}},
+        ["Must exit sketch before feature operations or ClearSelection2 if switching planes."],
+    ),
+    # --- 3. solid_features (13) ---
+    _act(
+        "extrude_boss",
+        "solid_features",
+        "Extrude active/selected sketch into a solid boss (FeatureExtrusion2).",
+        {
+            "depth_mm": {"type": "number", "required": True},
+            "mid_plane": {"type": "boolean", "required": False, "default": False},
+            "flip": {"type": "boolean", "required": False, "default": False},
+            "merge": {"type": "boolean", "required": False, "default": True},
+            "draft_deg": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm -> m, deg -> rad",
+        {"action": "extrude_boss", "params": {"depth_mm": 12.0, "mid_plane": False}},
+        ["Empty or open sketch returns generic error code 1; verify closed contour first."],
+    ),
+    _act(
+        "extrude_cut",
+        "solid_features",
+        "Cut solid material using active/selected sketch (FeatureCut4).",
+        {
+            "depth_mm": {"type": "number", "required": False, "default": 10.0},
+            "through_all": {"type": "boolean", "required": False, "default": False},
+            "flip": {"type": "boolean", "required": False, "default": False},
+            "draft_deg": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm -> m, deg -> rad",
+        {"action": "extrude_cut", "params": {"depth_mm": 8.0, "through_all": True}},
+        ["Cut failing to intersect existing body triggers GetWhatsWrong error; rollback catches it."],
+    ),
+    _act(
+        "revolve_boss",
+        "solid_features",
+        "Revolve active/selected profile around centerline (FeatureRevolve2).",
+        {
+            "angle_deg": {"type": "number", "required": False, "default": 360.0},
+            "merge": {"type": "boolean", "required": False, "default": True},
+        },
+        "deg (auto-converted to rad for COM)",
+        {"action": "revolve_boss", "params": {"angle_deg": 360.0}},
+        ["Requires a construction centerline in the sketch; avoid self-intersecting profiles across axis."],
+    ),
+    _act(
+        "revolve_cut",
+        "solid_features",
+        "Revolve-cut material around sketch centerline (FeatureRevolve2 cut=True).",
+        {"angle_deg": {"type": "number", "required": False, "default": 360.0}},
+        "deg (auto-converted to rad for COM)",
+        {"action": "revolve_cut", "params": {"angle_deg": 360.0}},
+        ["Ideal for shaft grooves, O-ring seats, and bearing bores."],
+    ),
+    _act(
+        "fillet",
+        "solid_features",
+        "Apply constant-radius fillet to selected edges/faces (FeatureFillet3).",
+        {
+            "radius_mm": {"type": "number", "required": True},
+            "propagate_tangent": {"type": "boolean", "required": False, "default": True},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "fillet", "params": {"radius_mm": 4.0}},
+        ["SW 2025+ may return int instead of IFeature; verify via GetWhatsWrong and mass delta."],
+    ),
+    _act(
+        "chamfer",
+        "solid_features",
+        "Apply edge/face chamfer via InsertFeatureChamfer (never deprecated FeatureChamferType).",
+        {
+            "width_mm": {"type": "number", "required": True},
+            "angle_deg": {"type": "number", "required": False, "default": 45.0},
+        },
+        "mm -> m, deg -> rad",
+        {"action": "chamfer", "params": {"width_mm": 0.5, "angle_deg": 45.0}},
+        ["FeatureChamferType silently builds 0 mm^3 on SW 2026; always use InsertFeatureChamfer."],
+    ),
+    _act(
+        "shell",
+        "solid_features",
+        "Hollow solid body with uniform wall thickness (InsertFeatureShell).",
+        {
+            "thickness_mm": {"type": "number", "required": True},
+            "outward": {"type": "boolean", "required": False, "default": False},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "shell", "params": {"thickness_mm": 2.5, "outward": False}},
+        ["Keep thickness <= minimum external fillet radius to avoid self-intersecting offsets."],
+    ),
+    _act(
+        "draft",
+        "solid_features",
+        "Apply mold draft angle to selected faces relative to neutral plane (InsertDraft2).",
+        {
+            "angle_deg": {"type": "number", "required": True},
+            "outward": {"type": "boolean", "required": False, "default": False},
+        },
+        "deg (auto-converted to rad for COM)",
+        {"action": "draft", "params": {"angle_deg": 2.0}},
+        ["Select neutral plane (Mark=1) and faces to draft (Mark=2) before invoking."],
+    ),
+    _act(
+        "rib",
+        "solid_features",
+        "Extrude structural stiffening rib from open sketch line (InsertRib).",
+        {
+            "thickness_mm": {"type": "number", "required": True},
+            "draft_deg": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm -> m, deg -> rad",
+        {"action": "rib", "params": {"thickness_mm": 3.0}},
+        ["For injection molding keep rib thickness 50-60% of adjacent nominal wall."],
+    ),
+    _act(
+        "hole_wizard",
+        "solid_features",
+        "Insert standardized ISO/DIN Hole Wizard feature (HoleWizard5).",
+        {
+            "hole_type": {"type": "integer", "required": False, "default": 0},
+            "standard": {"type": "integer", "required": False, "default": 8},
+            "fastener_type": {"type": "integer", "required": False, "default": 139},
+            "size": {"type": "string", "required": False, "default": "M6"},
+            "depth_mm": {"type": "number", "required": False, "default": 12.0},
+            "diameter_mm": {"type": "number", "required": False, "default": 6.6},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "hole_wizard", "params": {"size": "M6", "diameter_mm": 6.6, "depth_mm": 12.0}},
+        ["Preferred over dumb CutExtrude circles so Toolbox/Smart Fasteners preserve thread metadata."],
+    ),
+    _act(
+        "linear_pattern",
+        "solid_features",
+        "Pattern selected feature along 1 or 2 linear directions (FeatureLinearPattern4).",
+        {
+            "count_1": {"type": "integer", "required": True},
+            "spacing_1_mm": {"type": "number", "required": True},
+            "count_2": {"type": "integer", "required": False, "default": 1},
+            "spacing_2_mm": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "linear_pattern", "params": {"count_1": 4, "spacing_1_mm": 20.0}},
+        ["Select direction edge (Mark=1) and feature (Mark=4) before calling."],
+    ),
+    _act(
+        "circular_pattern",
+        "solid_features",
+        "Pattern selected feature around axis/cylindrical face (FeatureCircularPattern4).",
+        {
+            "count": {"type": "integer", "required": True},
+            "total_angle_deg": {"type": "number", "required": False, "default": 360.0},
+            "equal_spacing": {"type": "boolean", "required": False, "default": True},
+        },
+        "deg (auto-converted to rad for COM)",
+        {"action": "circular_pattern", "params": {"count": 6, "total_angle_deg": 360.0}},
+        ["Select axis (Mark=1) and feature (Mark=4); ideal for motor bolt circles (PCD)."],
+    ),
+    _act(
+        "mirror_feature",
+        "solid_features",
+        "Mirror selected features or bodies across a datum plane (InsertMirrorFeature2).",
+        {"merge": {"type": "boolean", "required": False, "default": True}},
+        "N/A",
+        {"action": "mirror_feature", "params": {"merge": True}},
+        ["Select mirror plane (Mark=2) and features (Mark=1) or bodies (Mark=256)."],
+    ),
+    # --- 4. surface_and_ref (5) ---
+    _act(
+        "sweep_boss",
+        "surface_and_ref",
+        "Sweep closed profile along path curve (InsertProtrusionSwept4).",
+        {"merge": {"type": "boolean", "required": False, "default": True}},
+        "N/A",
+        {"action": "sweep_boss", "params": {"merge": True}},
+        ["Profile (Mark=1) must pierce path (Mark=4); tight bend radii < profile radius self-intersect."],
+    ),
+    _act(
+        "loft_boss",
+        "surface_and_ref",
+        "Loft solid between ordered sketch profiles (InsertProtrusionBlend2).",
+        {"closed": {"type": "boolean", "required": False, "default": False}},
+        "N/A",
+        {"action": "loft_boss", "params": {"closed": False}},
+        ["Select profiles (Mark=1) in geometric order with consistent start-point alignment."],
+    ),
+    _act(
+        "create_ref_plane",
+        "surface_and_ref",
+        "Create an offset or angled reference datum plane (InsertRefPlane).",
+        {
+            "base_plane": {"type": "string", "required": False, "default": "Front Plane"},
+            "offset_mm": {"type": "number", "required": False, "default": 10.0},
+            "angle_deg": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm -> m, deg -> rad",
+        {"action": "create_ref_plane", "params": {"base_plane": "Top Plane", "offset_mm": 25.0}},
+        ["Sketching on offset RefPlanes prevents TNP breakage when fillets/chamfers change."],
+    ),
+    _act(
+        "create_ref_axis",
+        "surface_and_ref",
+        "Create a reference axis through cylindrical face or two planes (InsertAxis2).",
+        {"two_planes": {"type": "boolean", "required": False, "default": True}},
+        "N/A",
+        {"action": "create_ref_axis", "params": {"two_planes": True}},
+        ["Select cylindrical face or two intersecting planes before invoking."],
+    ),
+    _act(
+        "knit_surface",
+        "surface_and_ref",
+        "Knit selected surface bodies into a watertight shell or solid (InsertSewRefSurface).",
+        {
+            "tolerance_mm": {"type": "number", "required": False, "default": 0.01},
+            "try_solid": {"type": "boolean", "required": False, "default": True},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "knit_surface", "params": {"tolerance_mm": 0.01, "try_solid": True}},
+        ["Verify watertightness via GetBodies2(swSolidBody) after knitting."],
+    ),
+    # --- 5. equations_parametric (4) ---
+    _act(
+        "set_global_variable",
+        "equations_parametric",
+        "Add or update a named Global Variable in IEquationMgr and rebuild.",
+        {
+            "name": {"type": "string", "required": True},
+            "value": {"type": "number", "required": True},
+            "unit": {"type": "string", "required": False, "default": "mm"},
+        },
+        "mm / deg / dimensionless",
+        {"action": "set_global_variable", "params": {"name": "Scale_Factor", "value": 1.5, "unit": ""}},
+        ["Use Add2(-1, text, True) rather than Add3 with config arrays on SW 2026."],
+    ),
+    _act(
+        "add_equation",
+        "equations_parametric",
+        "Add a parametric equation (e.g. '\"OD_Stator\" = 45mm * \"Scale_Factor\"') via IEquationMgr.",
+        {
+            "expression": {"type": "string", "required": True},
+            "solve_order": {"type": "boolean", "required": False, "default": True},
+        },
+        "SolidWorks equation syntax",
+        {"action": "add_equation", "params": {"expression": '"OD_Stator" = 45mm * "Scale_Factor"'}},
+        ["EvaluateAll() may return -1 on SW 2026 even when solved; follow with ForceRebuild3."],
+    ),
+    _act(
+        "list_equations",
+        "equations_parametric",
+        "List all Global Variables and Equations from IEquationMgr.",
+        {},
+        "N/A",
+        {"action": "list_equations", "params": {}},
+        ["Indexed Equation(i)/Value(i) properties vary between method/property across SW 2024 vs 2026."],
+    ),
+    _act(
+        "delete_equation",
+        "equations_parametric",
+        "Delete an equation by index from IEquationMgr.",
+        {"index": {"type": "integer", "required": True}},
+        "N/A",
+        {"action": "delete_equation", "params": {"index": 0}},
+        ["Rebuild model after deleting driving equations."],
+    ),
+    # --- 6. sheet_metal (4) ---
+    _act(
+        "sheet_metal_base_flange",
+        "sheet_metal",
+        "Create a Sheet Metal Base Flange from active sketch (InsertSheetMetalBaseFlange2).",
+        {
+            "thickness_mm": {"type": "number", "required": True},
+            "bend_radius_mm": {"type": "number", "required": True},
+            "k_factor": {"type": "number", "required": False, "default": 0.44},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sheet_metal_base_flange", "params": {"thickness_mm": 2.0, "bend_radius_mm": 2.5}},
+        ["Keep bend_radius_mm >= 1.0 * thickness_mm (>= 1.5x for 6061-T6)."],
+    ),
+    _act(
+        "sheet_metal_edge_flange",
+        "sheet_metal",
+        "Create an Edge Flange along selected sheet-metal edge (InsertSheetMetalEdgeFlange2).",
+        {
+            "length_mm": {"type": "number", "required": True},
+            "angle_deg": {"type": "number", "required": False, "default": 90.0},
+            "bend_radius_mm": {"type": "number", "required": False, "default": 2.0},
+        },
+        "mm -> m, deg -> rad",
+        {"action": "sheet_metal_edge_flange", "params": {"length_mm": 25.0, "angle_deg": 90.0}},
+        ["Leave >= 2.5*t + R_bend distance from bend tangent to holes."],
+    ),
+    _act(
+        "toggle_flat_pattern",
+        "sheet_metal",
+        "Flatten or fold active sheet metal part (SetBendState).",
+        {"flatten": {"type": "boolean", "required": True}},
+        "N/A",
+        {"action": "toggle_flat_pattern", "params": {"flatten": True}},
+        ["swSMBendStateFlattened = 2, swSMBendStateFolded = 1; always fold back before STEP export."],
+    ),
+    _act(
+        "sheet_metal_hem",
+        "sheet_metal",
+        "Add a sheet metal hem along selected edge (InsertSheetMetalHem2).",
+        {
+            "length_mm": {"type": "number", "required": True},
+            "gap_mm": {"type": "number", "required": False, "default": 0.5},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "sheet_metal_hem", "params": {"length_mm": 8.0, "gap_mm": 0.5}},
+        ["Closed/teardrop hems on brittle alloys can crack."],
+    ),
+    # --- 7. assembly_mates (6) ---
+    _act(
+        "insert_component",
+        "assembly_mates",
+        "Open and insert a part/subassembly into active assembly via AddComponent5.",
+        {
+            "component_path": {"type": "string", "required": True},
+            "x_mm": {"type": "number", "required": False, "default": 0.0},
+            "y_mm": {"type": "number", "required": False, "default": 0.0},
+            "z_mm": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "insert_component", "params": {"component_path": "D:\\CAD\\Cover.SLDPRT", "z_mm": 20.0}},
+        ["Open component first via OpenDoc6; AddComponent5 silently fails on closed/empty parts."],
+    ),
+    _act(
+        "transform_component",
+        "assembly_mates",
+        "Move/rotate an assembly component via IComponent2::Transform2.",
+        {
+            "component_name": {"type": "string", "required": True},
+            "dx_mm": {"type": "number", "required": False, "default": 0.0},
+            "dy_mm": {"type": "number", "required": False, "default": 0.0},
+            "dz_mm": {"type": "number", "required": False, "default": 0.0},
+        },
+        "mm (auto-converted to m for COM)",
+        {"action": "transform_component", "params": {"component_name": "Cover-1", "dz_mm": 12.0}},
+        ["Fixed components ignore Transform2 unless unfixed first."],
+    ),
+    _act(
+        "add_mate",
+        "assembly_mates",
+        "Add assembly mate (coincident, concentric, parallel, perpendicular, distance, angle, gear, limit).",
+        {
+            "mate_type": {"type": "string", "required": True},
+            "alignment": {"type": "integer", "required": False, "default": 0},
+            "distance_mm": {"type": "number", "required": False, "default": 0.0},
+            "angle_deg": {"type": "number", "required": False, "default": 0.0},
+            "min_mm": {"type": "number", "required": False, "default": 0.0},
+            "max_mm": {"type": "number", "required": False, "default": 0.0},
+            "gear_ratio_a": {"type": "number", "required": False, "default": 1.0},
+            "gear_ratio_b": {"type": "number", "required": False, "default": 1.0},
+        },
+        "mm -> m, deg -> rad",
+        {"action": "add_mate", "params": {"mate_type": "concentric", "alignment": 0}},
+        ["Pre-select two valid entities (Mark=1); verify Transform2 delta & GetWhatsWrong after AddMate5."],
+    ),
+    _act(
+        "check_interference",
+        "assembly_mates",
+        "Run assembly interference check via InterferenceDetectionManager (never deprecated ToolsCheckInterference2).",
+        {"treat_coincidence_as_interference": {"type": "boolean", "required": False, "default": False}},
+        "mm^3",
+        {"action": "check_interference", "params": {}},
+        ["Call ResolveAllLightWeightComponents() first and always call Done() in finally."],
+    ),
+    _act(
+        "set_component_fixed",
+        "assembly_mates",
+        "Fix (ground) or float a selected assembly component (FixComponent / UnfixComponent).",
+        {
+            "component_name": {"type": "string", "required": True},
+            "fixed": {"type": "boolean", "required": True},
+        },
+        "N/A",
+        {"action": "set_component_fixed", "params": {"component_name": "Base-1", "fixed": True}},
+        ["Ground exactly one primary base frame in each assembly."],
+    ),
+    _act(
+        "suppress_component",
+        "assembly_mates",
+        "Suppress or resolve a component inside the active assembly.",
+        {
+            "component_name": {"type": "string", "required": True},
+            "suppressed": {"type": "boolean", "required": True},
+        },
+        "N/A",
+        {"action": "suppress_component", "params": {"component_name": "Cover-1", "suppressed": True}},
+        ["Useful for staging install-order tool access checks inside live assemblies."],
+    ),
+    # --- 8. visual_and_analysis (5) ---
+    _act(
+        "set_view",
+        "visual_and_analysis",
+        "Orient camera to named standard view (isometric, front, top, right, back, left, bottom).",
+        {"view_name": {"type": "string", "required": True}},
+        "N/A",
+        {"action": "set_view", "params": {"view_name": "isometric"}},
+        ["Standard view IDs work across localized SolidWorks templates via swStandardViews_e."],
+    ),
+    _act(
+        "zoom_to_fit",
+        "visual_and_analysis",
+        "Zoom model to fit active viewport via ViewZoomtofit2 (note lowercase 'tofit').",
+        {},
+        "N/A",
+        {"action": "zoom_to_fit", "params": {}},
+        ["Method spelling is ViewZoomtofit2, not ViewZoomToFit2."],
+    ),
+    _act(
+        "graphics_redraw",
+        "visual_and_analysis",
+        "Force immediate viewport redraw via GraphicsRedraw2 before screenshots.",
+        {},
+        "N/A",
+        {"action": "graphics_redraw", "params": {}},
+        ["Call after ShowNamedView2 + ViewZoomtofit2 so SaveBMP captures fresh frame."],
+    ),
+    _act(
+        "capture_visual",
+        "visual_and_analysis",
+        "Capture one or more SolidWorks viewport images (BMP/PNG) + mass properties + GetWhatsWrong.",
+        {
+            "output_dir": {"type": "string", "required": True},
+            "views": {"type": "array", "required": False, "default": ["isometric", "front", "top", "right"]},
+        },
+        "mm / mm^3 / g",
+        {"action": "capture_visual", "params": {"output_dir": "D:\\CAD\\shots", "views": ["isometric", "front"]}},
+        ["Uses SaveBMP and converts to PNG via Pillow when available."],
+    ),
+    _act(
+        "get_mass_properties",
+        "visual_and_analysis",
+        "Query solid volume, mass, centroid, and bounding box via IBody2::GetMassProperties + GetPartBox.",
+        {"density_kg_m3": {"type": "number", "required": False, "default": 2700.0}},
+        "mm^3 / g / mm",
+        {"action": "get_mass_properties", "params": {"density_kg_m3": 2700.0}},
+        ["Avoid CreateMassProperty() when sketch/plane is selected; sum IBody2::GetMassProperties directly."],
+    ),
+)
+
+
+def discover_solidworks_actions(
+    query: str = "",
+    workbench: WorkbenchName | None = None,
+    limit: int = 10,
+) -> DiscoveryResult:
+    """Search the 50+ SolidWorks action catalog with low-token ranked matching."""
+    candidates = [
+        act for act in SOLIDWORKS_ACTION_CATALOG if workbench is None or act.workbench == workbench
+    ]
+
+    q_lower = query.strip().lower()
+    q_tokens = set(_TOKEN_RE.findall(q_lower))
+
+    if not q_tokens:
+        return DiscoveryResult(
+            query=query,
+            workbench=workbench,
+            total_catalog_actions=len(SOLIDWORKS_ACTION_CATALOG),
+            available_workbenches=list(ALL_WORKBENCHES),
+            matches=candidates[: max(1, limit)],
+        )
+
+    scored: list[tuple[float, SolidWorksActionSpec]] = []
+    for act in candidates:
+        score = 0.0
+        name_l = act.name.lower()
+        if q_lower == name_l:
+            score += 100.0
+        elif q_lower in name_l:
+            score += 40.0
+
+        name_toks = set(_TOKEN_RE.findall(name_l))
+        wb_toks = set(_TOKEN_RE.findall(act.workbench.lower()))
+        summary_toks = set(_TOKEN_RE.findall(act.summary.lower()))
+        param_toks = set(_TOKEN_RE.findall(" ".join(act.params_schema.keys()).lower()))
+        pitfall_toks = set(_TOKEN_RE.findall(" ".join(act.pitfalls).lower()))
+
+        score += 12.0 * len(q_tokens & name_toks)
+        score += 6.0 * len(q_tokens & wb_toks)
+        score += 4.0 * len(q_tokens & summary_toks)
+        score += 3.0 * len(q_tokens & param_toks)
+        score += 1.5 * len(q_tokens & pitfall_toks)
+
+        if score > 0.0:
+            scored.append((score, act))
+
+    scored.sort(key=lambda item: (-item[0], item[1].name))
+    return DiscoveryResult(
+        query=query,
+        workbench=workbench,
+        total_catalog_actions=len(SOLIDWORKS_ACTION_CATALOG),
+        available_workbenches=list(ALL_WORKBENCHES),
+        matches=[item[1] for item in scored[: max(1, limit)]],
+    )
