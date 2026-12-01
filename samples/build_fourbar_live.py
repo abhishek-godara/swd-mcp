@@ -151,9 +151,9 @@ def _ray_mate(
         "add_mate_by_ray",
         {
             "mate_type": mate_type,
-            "ray1_pos_mm": ray1_pos_mm,
+            "ray1_origin_mm": ray1_pos_mm,
             "ray1_dir": ray1_dir,
-            "ray2_pos_mm": ray2_pos_mm,
+            "ray2_origin_mm": ray2_pos_mm,
             "ray2_dir": ray2_dir,
             "ray_radius_mm": 2.5,
             "alignment": alignment,
@@ -215,7 +215,7 @@ def main() -> int:
     g_res = _step(
         executor,
         "insert_component",
-        {"component_path": part_summaries["Link1_Ground"]["path"], "x_mm": 0.0, "y_mm": 0.0, "z_mm": 0.0},
+        {"component_path": part_summaries["Link1_Ground"]["path"], "x_mm": 60.0, "y_mm": 0.0, "z_mm": 4.0},
         target_pid=target_pid,
     )
     _step(
@@ -229,7 +229,7 @@ def main() -> int:
     c_res = _step(
         executor,
         "insert_component",
-        {"component_path": part_summaries["Link2_Crank"]["path"], "x_mm": -60.0, "y_mm": 0.0, "z_mm": 10.0},
+        {"component_path": part_summaries["Link2_Crank"]["path"], "x_mm": -40.0, "y_mm": 0.0, "z_mm": 14.0},
         target_pid=target_pid,
     )
     _ray_mate(
@@ -257,7 +257,7 @@ def main() -> int:
     r_res = _step(
         executor,
         "insert_component",
-        {"component_path": part_summaries["Link4_Rocker"]["path"], "x_mm": 120.0, "y_mm": -35.0, "z_mm": 10.0},
+        {"component_path": part_summaries["Link4_Rocker"]["path"], "x_mm": 165.0, "y_mm": -35.0, "z_mm": 14.0},
         target_pid=target_pid,
     )
     _ray_mate(
@@ -285,7 +285,7 @@ def main() -> int:
     p_res = _step(
         executor,
         "insert_component",
-        {"component_path": part_summaries["Link3_Coupler"]["path"], "x_mm": 40.0, "y_mm": 35.0, "z_mm": 20.0},
+        {"component_path": part_summaries["Link3_Coupler"]["path"], "x_mm": 90.0, "y_mm": 35.0, "z_mm": 24.0},
         target_pid=target_pid,
     )
     _ray_mate(

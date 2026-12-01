@@ -1254,8 +1254,12 @@ public sealed class SolidWorksDriver : IDisposable
                 double maxAng = GetDouble(p, "max_angle_deg", 0) * Math.PI / 180.0;
                 double gA = GetDouble(p, "gear_ratio_a", 1.0);
                 double gB = GetDouble(p, "gear_ratio_b", 1.0);
-                asm.AddMate5(mId, align, false, distM, minM, maxM, gA, gB, angRad, minAng, maxAng, false, false, 0, out int err);
+                IMate2? mate = asm.AddMate5(mId, align, false, distM, minM, maxM, gA, gB, angRad, minAng, maxAng, false, false, 0, out int err);
                 doc.ForceRebuild3(false);
+                if (mate is null || err != (int)swAddMateError_e.swAddMateError_NoError)
+                {
+                    throw new InvalidOperationException($"AddMate5 ({mName}) failed (mate={(mate is null ? "null" : "ok")}, error_status={err}).");
+                }
                 return new() { ["mate_added"] = mName, ["error_status"] = err };
             }
 
@@ -1283,7 +1287,7 @@ public sealed class SolidWorksDriver : IDisposable
                 IMate2? mate = asm.AddMate5(mId, align, false, distM, 0, 0, 1, 1, angRad, 0, 0, false, false, 0, out int err);
                 doc.ClearSelection2(true);
                 doc.ForceRebuild3(false);
-                if (mate is null || err != 0)
+                if (mate is null || err != (int)swAddMateError_e.swAddMateError_NoError)
                 {
                     throw new InvalidOperationException($"AddMate5 ({mName}) failed (mate={(mate is null ? "null" : "ok")}, error_status={err}).");
                 }
