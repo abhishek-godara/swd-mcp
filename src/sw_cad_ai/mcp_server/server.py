@@ -44,7 +44,7 @@ from sw_cad_ai.bridge import (
     resolve_bridge_backend,
 )
 from sw_cad_ai.intent import ClarifierEngine, DesignIntentIR
-from sw_cad_ai.knowledge import KnowledgeStore
+from sw_cad_ai.knowledge import BrainRecordKind, EngineeringBrainStore, KnowledgeStore
 from sw_cad_ai.solvers import (
     CncDfmInput,
     CoatingSpec,
@@ -498,11 +498,49 @@ def create_server() -> MCPServer:
         )
         return res.model_dump()
 
+    @mcp.tool()
+    def consult_engineering_brain(
+        request: str,
+        manufacturing_process: str | None = None,
+        machine_name: str | None = None,
+        nozzle_mm: float | None = None,
+        material: str | None = None,
+        db_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Consult the Engineering Brain DuckDB store for anatomy breakdown, DFM/nozzle trade-offs, SolidWorks playbook, and verified recipes."""
+        with EngineeringBrainStore(db_path=db_path) as brain:
+            res = brain.consult(
+                request=request,
+                manufacturing_process=manufacturing_process,
+                machine_name=machine_name,
+                nozzle_mm=nozzle_mm,
+                material=material,
+            )
+            return res.model_dump()
+
+    @mcp.tool()
+    def cache_engineering_knowledge(
+        kind: BrainRecordKind,
+        key: str,
+        payload: dict[str, Any],
+        source_url: str | None = None,
+        db_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist a web-learned printer spec, anatomy card, manufacturing profile, playbook, or verified recipe in DuckDB."""
+        with EngineeringBrainStore(db_path=db_path) as brain:
+            res = brain.cache_knowledge(
+                kind=kind,
+                key=key,
+                payload=payload,
+                source_url=source_url,
+            )
+            return res.model_dump()
+
     @mcp.prompt(
         name="senior_solidworks_mentor",
         title="Senior SolidWorks Mentor",
         description=(
-            "Guides CAD agents through Plan -> Discover -> Execute Live -> Visual Lookback -> "
+            "Guides CAD agents through Consult Brain -> Plan -> Discover -> Execute Live -> Visual Lookback -> "
             "Rollback/Fix -> Audit across single parts, multi-part mechanisms, and pre-made assemblies."
         ),
     )
@@ -513,7 +551,12 @@ def create_server() -> MCPServer:
         """Return structured Senior SolidWorks Mentor instructions for any MCP client."""
         return (
             f"You are a Senior SolidWorks Mentor operating in '{mode}' mode for: {goal}.\n"
-            "Follow this complete Plan -> Discover -> Execute Live -> Visual Lookback -> Rollback/Fix -> Audit loop:\n"
+            "Follow this complete Consult Brain -> Plan -> Discover -> Execute Live -> Visual Lookback -> Rollback/Fix -> Audit loop:\n"
+            "0. CONSULT ENGINEERING BRAIN FIRST: Always call `consult_engineering_brain(request=..., "
+            "manufacturing_process=..., machine_name=..., nozzle_mm=..., material=...)` FIRST to retrieve "
+            "product sub-assembly anatomy cards, FDM nozzle/DFM trade-offs, the SolidWorks Design-Intent Playbook, "
+            "and verified recipes. If `needs_web_research=True` (unknown product or printer), research specs and "
+            "persist them with `cache_engineering_knowledge(kind=..., key=..., payload=..., source_url=...)`.\n"
             "1. PLAN & GROUND: Call `consult_design_guide` (with loose relatable anchors if user says 'I don't know' "
             "and non-blocking assumed defaults if they delegate). Emit an Equation-Driven Blueprint via "
             "`finalize_design_plan` (single part) or `plan_assembly_blueprint` (multi-part mechanism); resize "
