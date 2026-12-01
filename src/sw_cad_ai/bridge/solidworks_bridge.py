@@ -76,6 +76,42 @@ class SolidWorksExportResult(BaseModel):
     message: str
 
 
+class AssemblyComponentInfo(BaseModel):
+    """Component summary extracted from an active SolidWorks assembly."""
+
+    name: str
+    suppressed: bool = False
+    fixed: bool = False
+    doc_title: str | None = None
+
+
+class AssemblyMateInfo(BaseModel):
+    """Mate feature and error/conflict status from SolidWorks MateGroup traversal."""
+
+    name: str
+    mate_type: str
+    components: list[str] = Field(default_factory=list)
+    error_code: int = 0
+    status: str = "ok"
+    resolution_guidance: str | None = None
+
+
+class SolidWorksAssemblyMatesResult(BaseModel):
+    """Fail-closed assembly components, mates, and conflict guidance payload."""
+
+    status: BridgeStatus
+    sldworks_running: bool
+    connected: bool
+    title: str | None = None
+    component_count: int | None = None
+    components: list[AssemblyComponentInfo] = Field(default_factory=list)
+    mate_count: int | None = None
+    error_mate_count: int | None = None
+    mates: list[AssemblyMateInfo] = Field(default_factory=list)
+    conflict_resolutions: list[str] = Field(default_factory=list)
+    message: str
+
+
 def _default_is_sldworks_running() -> bool:
     """Check Windows process table for SLDWORKS.exe without touching COM."""
     try:
@@ -389,4 +425,199 @@ class SolidWorksBridge:
             errors=errors,
             warnings=warnings,
             message=f"Exported active SolidWorks document to {out} (STEP AP{step_ap}).",
+        )
+
+    @staticmethod
+    def _mate_conflict_guidance(mate_name: str, mate_type: str, error_code: int, is_warning: bool) -> tuple[str, str]:
+        """Map SolidWorks mate error/warning flags into actionable conflict resolution advice."""
+        lower_type = mate_type.lower()
+        if error_code == 0 and not is_warning:
+            return "ok", ""
+        if is_warning:
+            return (
+                "warning",
+                f"Mate '{mate_name}' ({mate_type}) has a rebuild warning (code={error_code}); "
+                "verify entity orientation or tolerance clearance.",
+            )
+        if "concentric" in lower_type:
+            return (
+                "overdefined",
+                f"Mate '{mate_name}' ({mate_type}, code={error_code}) is overdefined or misaligned: "
+                "check center-to-center hole pitch on Master Skeleton or convert secondary bore to a tangential slot.",
+            )
+        if "coincident" in lower_type or "distance" in lower_type or "angle" in lower_type:
+            return (
+                "error",
+                f"Mate '{mate_name}' ({mate_type}, code={error_code}) cannot be satisfied: "
+                "inspect conflicting planar/datum offsets, dangling chamfer/fillet faces, or locked closed-loop mates.",
+            )
+        return (
+            "dangling",
+            f"Mate '{mate_name}' ({mate_type}, code={error_code}) failed to solve: "
+            "re-attach IMateEntity2 references to persistent datum planes/axes.",
+        )
+
+    def inspect_assembly_mates(self) -> SolidWorksAssemblyMatesResult:
+        """Traverse active SolidWorks assembly components, mates, and error flags (fail-closed)."""
+        running = self.is_sldworks_running()
+        if not running:
+            return SolidWorksAssemblyMatesResult(
+                status=BridgeStatus.UNAVAILABLE,
+                sldworks_running=False,
+                connected=False,
+                message="SLDWORKS.exe is not running.",
+            )
+
+        ok, sw_app, msg = self._connect()
+        if not ok or sw_app is None:
+            return SolidWorksAssemblyMatesResult(
+                status=BridgeStatus.UNAVAILABLE,
+                sldworks_running=True,
+                connected=False,
+                message=msg,
+            )
+
+        try:
+            doc = _call_or_attr(sw_app, "ActiveDoc")
+        except Exception as exc:
+            return SolidWorksAssemblyMatesResult(
+                status=BridgeStatus.BLOCKED,
+                sldworks_running=True,
+                connected=True,
+                message=f"Failed to query ActiveDoc from SolidWorks: {exc}",
+            )
+
+        if doc is None:
+            return SolidWorksAssemblyMatesResult(
+                status=BridgeStatus.BLOCKED,
+                sldworks_running=True,
+                connected=True,
+                message="SolidWorks is running, but no active document is open.",
+            )
+
+        try:
+            title = str(_call_or_attr(doc, "GetTitle"))
+            raw_type = int(_call_or_attr(doc, "GetType"))
+            if raw_type != 2:
+                doc_type = _DOC_TYPE_MAP.get(raw_type, "UNKNOWN")
+                return SolidWorksAssemblyMatesResult(
+                    status=BridgeStatus.BLOCKED,
+                    sldworks_running=True,
+                    connected=True,
+                    title=title,
+                    message=f"Active document '{title}' is {doc_type}; inspect_assembly_mates requires an ASSEMBLY.",
+                )
+
+            ext = _call_or_attr(doc, "Extension")
+            if ext is None:
+                raise RuntimeError("ModelDoc2.Extension returned None.")
+            _ww_count, ww_items = self._read_whats_wrong(ext)
+            ww_by_name = {item.feature_name: item for item in ww_items}
+
+            raw_comps = doc.GetComponents(False)
+            components: list[AssemblyComponentInfo] = []
+            for comp in list(raw_comps or ()):
+                cname = str(_call_or_attr(comp, "Name2") if hasattr(comp, "Name2") else _call_or_attr(comp, "Name"))
+                suppressed = bool(_call_or_attr(comp, "IsSuppressed")) if hasattr(comp, "IsSuppressed") else False
+                fixed = bool(_call_or_attr(comp, "IsFixed")) if hasattr(comp, "IsFixed") else False
+                doc_title: str | None = None
+                try:
+                    c_doc = _call_or_attr(comp, "GetModelDoc2") if hasattr(comp, "GetModelDoc2") else None
+                    if c_doc is not None:
+                        doc_title = str(_call_or_attr(c_doc, "GetTitle"))
+                except Exception:
+                    doc_title = None
+                components.append(
+                    AssemblyComponentInfo(
+                        name=cname,
+                        suppressed=suppressed,
+                        fixed=fixed,
+                        doc_title=doc_title,
+                    )
+                )
+
+            mates: list[AssemblyMateInfo] = []
+            conflict_resolutions: list[str] = []
+
+            feat = _call_or_attr(doc, "FirstFeature") if hasattr(doc, "FirstFeature") else None
+            while feat is not None:
+                ftype = str(_call_or_attr(feat, "GetTypeName2")) if hasattr(feat, "GetTypeName2") else ""
+                if ftype == "MateGroup":
+                    sub = _call_or_attr(feat, "GetFirstSubFeature") if hasattr(feat, "GetFirstSubFeature") else None
+                    while sub is not None:
+                        m_name = str(_call_or_attr(sub, "Name"))
+                        m_type = str(_call_or_attr(sub, "GetTypeName2")) if hasattr(sub, "GetTypeName2") else "Mate"
+                        err_code = 0
+                        if hasattr(sub, "GetErrorCode2"):
+                            try:
+                                raw_err = sub.GetErrorCode2()
+                                err_code = int(raw_err[0] if isinstance(raw_err, tuple) else raw_err)
+                            except Exception:
+                                err_code = 0
+                        ww_hit = ww_by_name.get(m_name)
+                        is_warn = False
+                        if ww_hit is not None:
+                            err_code = err_code or ww_hit.error_code
+                            is_warn = ww_hit.is_warning
+
+                        comp_refs: list[str] = []
+                        try:
+                            spec = _call_or_attr(sub, "GetSpecificFeature2") if hasattr(sub, "GetSpecificFeature2") else None
+                            if spec is not None and hasattr(spec, "GetMateEntityCount") and hasattr(spec, "MateEntity"):
+                                ent_count = int(_call_or_attr(spec, "GetMateEntityCount"))
+                                for idx in range(ent_count):
+                                    ent = spec.MateEntity(idx)
+                                    ref_comp = _call_or_attr(ent, "ReferenceComponent") if hasattr(ent, "ReferenceComponent") else None
+                                    if ref_comp is not None:
+                                        rc_name = str(
+                                            _call_or_attr(ref_comp, "Name2")
+                                            if hasattr(ref_comp, "Name2")
+                                            else _call_or_attr(ref_comp, "Name")
+                                        )
+                                        if rc_name not in comp_refs:
+                                            comp_refs.append(rc_name)
+                        except Exception:
+                            pass
+
+                        m_status, guidance = self._mate_conflict_guidance(m_name, m_type, err_code, is_warn)
+                        if guidance:
+                            conflict_resolutions.append(guidance)
+
+                        mates.append(
+                            AssemblyMateInfo(
+                                name=m_name,
+                                mate_type=m_type,
+                                components=comp_refs,
+                                error_code=err_code,
+                                status=m_status,
+                                resolution_guidance=guidance or None,
+                            )
+                        )
+                        sub = _call_or_attr(sub, "GetNextSubFeature") if hasattr(sub, "GetNextSubFeature") else None
+                feat = _call_or_attr(feat, "GetNextFeature") if hasattr(feat, "GetNextFeature") else None
+
+            error_mate_count = sum(1 for m in mates if m.status != "ok")
+        except Exception as exc:
+            return SolidWorksAssemblyMatesResult(
+                status=BridgeStatus.BLOCKED,
+                sldworks_running=True,
+                connected=True,
+                message=f"SolidWorks assembly mate inspection blocked: {exc}",
+            )
+
+        return SolidWorksAssemblyMatesResult(
+            status=BridgeStatus.OK,
+            sldworks_running=True,
+            connected=True,
+            title=title,
+            component_count=len(components),
+            components=components,
+            mate_count=len(mates),
+            error_mate_count=error_mate_count,
+            mates=mates,
+            conflict_resolutions=conflict_resolutions,
+            message=(
+                f"Inspected assembly '{title}': {len(components)} component(s), "
+                f"{len(mates)} mate(s), {error_mate_count} mate issue(s)."
+            ),
         )

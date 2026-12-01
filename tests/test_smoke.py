@@ -1,6 +1,6 @@
 """Smoke tests verifying the sw-cad-ai package scaffold."""
 
-from sw_cad_ai import __version__, advisor, auditor, bridge, intent, knowledge, mcp_server, solvers
+from sw_cad_ai import __version__, advisor, assembly, auditor, bridge, intent, knowledge, mcp_server, solvers
 from sw_cad_ai.auditor import Severity, run_basic_intent_audit
 from sw_cad_ai.bridge import ExecutionBackend, HeadlessBridge
 from sw_cad_ai.intent import DesignIntentIR, EarsRequirement, RequirementKind
@@ -13,8 +13,8 @@ from sw_cad_ai.solvers import (
 
 
 def test_package_imports_and_version() -> None:
-    assert __version__ == "0.3.0"
-    assert all(m is not None for m in (advisor, intent, knowledge, solvers, auditor, bridge, mcp_server))
+    assert __version__ == "0.4.0"
+    assert all(m is not None for m in (advisor, assembly, intent, knowledge, solvers, auditor, bridge, mcp_server))
 
 
 def test_intent_confirmation_guardrail_and_audit() -> None:

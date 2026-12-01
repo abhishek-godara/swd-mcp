@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-01
+
+### Added
+- **Hierarchical Assembly Blueprint Planner (`sw_cad_ai.assembly.blueprint`):** Implemented `plan_assembly_blueprint()` decomposing complex multi-part mechanisms (such as folding chair scissor linkages and Festo SmartBird-style flapping-wing drives) into `custom` vs `cots_hardware` BOMs, Shared Master Skeleton / cross-part Global Equations with propagation map, explicit Interface & Mate Contract Tables (`Part A <-> Part B`, mate type, ISO fit/clearance, lead-in chamfers), and `graphlib.TopologicalSorter` build order.
+- **Pre-Made Assembly Context & Change-Impact Engine (`sw_cad_ai.assembly.takeover`):** Implemented `inspect_assembly_context()` (`build123d`/OCCT + `quiddity`) extracting solids, centroids, volumes, pairwise `INTERFERING`/`TOUCHING`/`CLEARANCE` adjacency edges, cylindrical holes/shafts, and `ALIGNED`/`MISALIGNED`/`DIAMETER_MISMATCH` coaxial interfaces; plus `plan_assembly_change()` tracing ripple effects across parts, holes, coaxial alignments, and mate conflicts.
+- **Live SolidWorks Assembly Mate Inspection (`sw_cad_ai.bridge.solidworks_bridge`):** Added fail-closed `SolidWorksBridge.inspect_assembly_mates()` traversing `GetComponents()` and `MateGroup` sub-features (`IMate2`) to report mate errors and conflict resolution guidance.
+- **Knowledge Store Deduplication & Disk Budget (`sw_cad_ai.knowledge.store`):** Upgraded `KnowledgeStore` with SHA-256 incremental file deduplication, `max_storage_gb=25.0` budget tracking (`storage_status()`), and added starter guide `knowledge/starter/05_multi_part_mechanisms_and_skeletons.md`.
+- **MCP Surface (`sw_cad_ai.mcp_server.server`):** Exposed `plan_assembly_blueprint`, `inspect_assembly_context`, and `plan_assembly_change` (13 total tools) and updated `senior_solidworks_mentor` for multi-part mechanisms and pre-made assembly takeover.
+- **Verification:** Added comprehensive suite `tests/test_assembly_blueprint_and_takeover.py`.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
