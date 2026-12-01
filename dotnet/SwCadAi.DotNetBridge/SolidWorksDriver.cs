@@ -816,10 +816,16 @@ public sealed class SolidWorksDriver : IDisposable
 
             case "exit_sketch":
             {
-                int constrainedStatus = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
-                sk.AddToDB = true;
-                sk.InsertSketch(true);
                 sk.AddToDB = false;
+                int constrainedStatus = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
+                try
+                {
+                    sk.InsertSketch(true);
+                }
+                finally
+                {
+                    sk.AddToDB = false;
+                }
                 return new()
                 {
                     ["sketch_closed"] = true,
@@ -850,7 +856,7 @@ public sealed class SolidWorksDriver : IDisposable
 
             case "add_sketch_relation":
             {
-                sk.AddToDB = true;
+                sk.AddToDB = false;
                 string rel = RequireString(p, "relation_type");
                 doc.SketchAddConstraints(rel);
                 return new() { ["relation_added"] = rel };
@@ -858,12 +864,12 @@ public sealed class SolidWorksDriver : IDisposable
 
             case "add_dimension":
             {
-                sk.AddToDB = true;
+                sk.AddToDB = false;
                 double valM = GetDouble(p, "value_mm") * MmToM;
                 double xm = GetDouble(p, "x_mm", 10.0) * MmToM;
                 double ym = GetDouble(p, "y_mm", 10.0) * MmToM;
-                AddDrivingDimension(swApp, doc, xm, ym, valM);
-                return new() { ["dimension_value_m"] = valM };
+                bool dimAdded = AddDrivingDimension(swApp, doc, xm, ym, valM);
+                return new() { ["dimension_value_m"] = valM, ["dim_added"] = dimAdded };
             }
 
             case "sketch_defined_link":
@@ -883,16 +889,25 @@ public sealed class SolidWorksDriver : IDisposable
                     sk.InsertSketch(true);
                 }
 
-                sk.AddToDB = true;
+                int dimsAdded = 0;
+                bool originCoincident = false;
                 bool prevToggle = swApp.GetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate);
                 swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, false);
                 try
                 {
-                    // 1. Two pin bore circles at (0,0) and (L,0)
+                    // Create all geometry directly in sketch DB first (fast, zero snapping side-effects)
+                    sk.AddToDB = true;
                     var c1 = (ISketchArc)sk.CreateCircleByRadius(0, 0, 0, rHole);
                     var c1Center = (ISketchPoint)c1.GetCenterPoint2();
                     var c2 = (ISketchArc)sk.CreateCircleByRadius(lenM, 0, 0, rHole);
                     var c2Center = (ISketchPoint)c2.GetCenterPoint2();
+                    var aLeft = (ISketchArc)sk.CreateArc(0, 0, 0, 0, rOuter, 0, 0, -rOuter, 0, 1);
+                    var aRight = (ISketchArc)sk.CreateArc(lenM, 0, 0, lenM, -rOuter, 0, lenM, rOuter, 0, 1);
+                    var lTop = (ISketchLine)sk.CreateLine(0, rOuter, 0, lenM, rOuter, 0);
+                    var lBot = (ISketchLine)sk.CreateLine(lenM, -rOuter, 0, 0, -rOuter, 0);
+
+                    // Disable AddToDB immediately so SolidWorks solves all constraints and driving dimensions
+                    sk.AddToDB = false;
 
                     // Anchor c1Center to Origin
                     doc.ClearSelection2(true);
@@ -902,6 +917,7 @@ public sealed class SolidWorksDriver : IDisposable
                     {
                         origSel = ext.SelectByID2("", "EXTSKETCHPOINT", 0, 0, 0, true, 0, null, 0);
                     }
+                    originCoincident = origSel;
                     if (origSel)
                     {
                         doc.SketchAddConstraints("sgCOINCIDENT");
@@ -916,7 +932,10 @@ public sealed class SolidWorksDriver : IDisposable
                     // Pin 1 diameter dimension
                     doc.ClearSelection2(true);
                     ((ISketchSegment)c1).Select4(false, null);
-                    AddDrivingDimension(swApp, doc, -rOuter * 1.4, -rOuter * 1.4, holeDiaM);
+                    if (AddDrivingDimension(swApp, doc, -rOuter * 1.4, -rOuter * 1.4, holeDiaM))
+                    {
+                        dimsAdded++;
+                    }
 
                     // Pin 2 horizontal with Pin 1, equal diameter, center-to-center length L_mm
                     doc.ClearSelection2(true);
@@ -932,13 +951,10 @@ public sealed class SolidWorksDriver : IDisposable
                     doc.ClearSelection2(true);
                     c1Center.Select4(false, null);
                     c2Center.Select4(true, null);
-                    AddDrivingDimension(swApp, doc, lenM * 0.5, -rOuter * 1.8, lenM);
-
-                    // 2. Outer rounded-end boundary: 2 tangent end arcs + 2 horizontal lines
-                    var aLeft = (ISketchArc)sk.CreateArc(0, 0, 0, 0, rOuter, 0, 0, -rOuter, 0, 1);
-                    var aRight = (ISketchArc)sk.CreateArc(lenM, 0, 0, lenM, -rOuter, 0, lenM, rOuter, 0, 1);
-                    var lTop = (ISketchLine)sk.CreateLine(0, rOuter, 0, lenM, rOuter, 0);
-                    var lBot = (ISketchLine)sk.CreateLine(lenM, -rOuter, 0, 0, -rOuter, 0);
+                    if (AddDrivingDimension(swApp, doc, lenM * 0.5, -rOuter * 1.8, lenM))
+                    {
+                        dimsAdded++;
+                    }
 
                     // Coincident arc centers to pin centers
                     CoincidentPoints(doc, (ISketchPoint)aLeft.GetCenterPoint2(), c1Center);
@@ -960,25 +976,45 @@ public sealed class SolidWorksDriver : IDisposable
                     TangentSegs(doc, (ISketchSegment)lBot, (ISketchSegment)aRight);
                     TangentSegs(doc, (ISketchSegment)lBot, (ISketchSegment)aLeft);
 
-                    // Width dimension W_mm across lTop and lBot
+                    // Width dimension W_mm across lTop and lBot (fallback to aLeft radius = rOuter)
                     doc.ClearSelection2(true);
                     ((ISketchSegment)lTop).Select4(false, null);
                     ((ISketchSegment)lBot).Select4(true, null);
-                    AddDrivingDimension(swApp, doc, lenM * 0.5, rOuter * 1.8, widthM);
+                    if (AddDrivingDimension(swApp, doc, lenM * 0.5, rOuter * 1.8, widthM))
+                    {
+                        dimsAdded++;
+                    }
+                    else
+                    {
+                        doc.ClearSelection2(true);
+                        ((ISketchSegment)aLeft).Select4(false, null);
+                        if (AddDrivingDimension(swApp, doc, -rOuter * 1.6, rOuter * 1.4, rOuter))
+                        {
+                            dimsAdded++;
+                        }
+                    }
                     doc.ClearSelection2(true);
                 }
                 finally
                 {
+                    sk.AddToDB = false;
                     swApp.SetUserPreferenceToggle((int)swUserPreferenceToggle_e.swInputDimValOnCreate, prevToggle);
                 }
 
                 int constrained = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
+                if (constrained != (int)swConstrainedStatus_e.swFullyConstrained)
+                {
+                    doc.EditRebuild3();
+                    constrained = sk.ActiveSketch?.GetConstrainedStatus() ?? 0;
+                }
                 return new()
                 {
                     ["created"] = "defined_link",
                     ["L_m"] = lenM,
                     ["W_m"] = widthM,
                     ["hole_dia_m"] = holeDiaM,
+                    ["dims_added"] = dimsAdded,
+                    ["origin_coincident"] = originCoincident,
                     ["constrained_status"] = constrained,
                     ["is_fully_defined"] = constrained == (int)swConstrainedStatus_e.swFullyConstrained,
                 };
@@ -1431,7 +1467,7 @@ public sealed class SolidWorksDriver : IDisposable
         return result;
     }
 
-    private static void AddDrivingDimension(ISldWorks swApp, IModelDoc2 doc, double xM, double yM, double valueM)
+    private static bool AddDrivingDimension(ISldWorks swApp, IModelDoc2 doc, double xM, double yM, double valueM)
     {
         if (doc.AddDimension2(xM, yM, 0.0) is IDisplayDimension disp)
         {
@@ -1439,7 +1475,9 @@ public sealed class SolidWorksDriver : IDisposable
             {
                 dim.SetSystemValue3(valueM, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
             }
+            return true;
         }
+        return false;
     }
 
     private static void CoincidentPoints(IModelDoc2 doc, object p1Obj, object p2Obj)
