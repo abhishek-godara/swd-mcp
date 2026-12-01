@@ -297,3 +297,78 @@ def test_dotnet_bridge_forwards_fourbar_actions(monkeypatch: pytest.MonkeyPatch)
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_mcp_server_auto_routes_to_dotnet_when_health_is_reachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_paths: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def _send(self, payload: dict) -> None:
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            seen_paths.append(("GET", self.path))
+            if self.path == "/health":
+                self._send({"status": "ok", "backend": "dotnet", "bound_pid": 43004})
+            elif self.path.startswith("/inspect"):
+                self._send(
+                    {
+                        "status": "ok",
+                        "sldworks_running": True,
+                        "connected": True,
+                        "title": "FourBar_CrankRocker.SLDASM",
+                        "whats_wrong_count": 0,
+                        "whats_wrong_items": [],
+                        "message": "Auto-routed to .NET",
+                    }
+                )
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            seen_paths.append(("POST", self.path, body["action"]))
+            self._send(
+                {
+                    "status": "ok",
+                    "action": body["action"],
+                    "sldworks_running": True,
+                    "connected": True,
+                    "data": {"auto": True},
+                    "whats_wrong_before": 0,
+                    "whats_wrong_after": 0,
+                    "new_whats_wrong_items": [],
+                    "rolled_back": False,
+                    "message": "Auto-routed POST",
+                }
+            )
+
+    port = _free_port()
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        monkeypatch.delenv("SW_CAD_AI_BACKEND", raising=False)
+        monkeypatch.setenv("SW_CAD_AI_DOTNET_URL", f"http://127.0.0.1:{port}")
+
+        server = create_server()
+        insp = asyncio.run(server.call_tool("inspect_solidworks_active", {}))
+        insp_data = json.loads(insp.content[0].text)
+        assert insp_data["title"] == "FourBar_CrankRocker.SLDASM"
+        assert insp_data["message"] == "Auto-routed to .NET"
+
+        exe = asyncio.run(server.call_tool("execute_solidworks_action", {"action": "list_open_docs", "params": {}}))
+        exe_data = json.loads(exe.content[0].text)
+        assert exe_data["data"]["auto"] is True
+        assert ("GET", "/health") in seen_paths
+        assert ("POST", "/execute", "list_open_docs") in seen_paths
+    finally:
+        srv.shutdown()
+        srv.server_close()

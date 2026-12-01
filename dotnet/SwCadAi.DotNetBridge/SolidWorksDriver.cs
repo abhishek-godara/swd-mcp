@@ -670,6 +670,81 @@ public sealed class SolidWorksDriver : IDisposable
                 0, 0, new(), false, dialogs, $"Created '{created.GetTitle()}' in PID {_boundPid}.");
         }
 
+        if (action == "list_open_docs")
+        {
+            var docsList = new List<Dictionary<string, object?>>();
+            if (swApp.GetDocuments() is object[] rawDocs)
+            {
+                foreach (object? item in rawDocs)
+                {
+                    if (item is IModelDoc2 d)
+                    {
+                        docsList.Add(new()
+                        {
+                            ["title"] = d.GetTitle(),
+                            ["path"] = d.GetPathName(),
+                            ["doc_type"] = d.GetType(),
+                            ["visible"] = d.Visible,
+                        });
+                    }
+                }
+            }
+            return new BridgeExecutionResponse(
+                "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new() { ["count"] = docsList.Count, ["documents"] = docsList },
+                null, null, new(), false, dialogs, $"Found {docsList.Count} open SolidWorks document(s).");
+        }
+
+        if (action == "close_all_scratch_docs")
+        {
+            var keepTitles = new List<string>();
+            if (p.TryGetValue("keep_titles", out var ktEl) && ktEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in ktEl.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                        keepTitles.Add(item.GetString()!.Trim());
+                }
+            }
+            bool unsavedOnly = GetBool(p, "unsaved_only", keepTitles.Count == 0);
+            var closedTitles = new List<string>();
+            var keptTitles = new List<string>();
+
+            if (swApp.GetDocuments() is object[] rawDocs)
+            {
+                // Snapshot titles first since CloseDoc mutates open documents collection
+                var snapshot = new List<(string Title, string Path)>();
+                foreach (object? item in rawDocs)
+                {
+                    if (item is IModelDoc2 d)
+                    {
+                        snapshot.Add((d.GetTitle() ?? string.Empty, d.GetPathName() ?? string.Empty));
+                    }
+                }
+                foreach (var (docTitle, docPath) in snapshot)
+                {
+                    if (string.IsNullOrWhiteSpace(docTitle)) continue;
+                    string stem = Path.GetFileNameWithoutExtension(docTitle);
+                    bool shouldKeep = keepTitles.Any(k =>
+                        docTitle.Equals(k, StringComparison.OrdinalIgnoreCase)
+                        || stem.Equals(Path.GetFileNameWithoutExtension(k), StringComparison.OrdinalIgnoreCase)
+                        || docTitle.StartsWith(k, StringComparison.OrdinalIgnoreCase));
+                    if (shouldKeep || (unsavedOnly && !string.IsNullOrWhiteSpace(docPath)))
+                    {
+                        keptTitles.Add(docTitle);
+                        continue;
+                    }
+                    swApp.CloseDoc(docTitle);
+                    closedTitles.Add(docTitle);
+                }
+            }
+            return new BridgeExecutionResponse(
+                "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new() { ["closed_count"] = closedTitles.Count, ["closed_titles"] = closedTitles, ["kept_titles"] = keptTitles },
+                null, null, new(), false, dialogs,
+                $"Closed {closedTitles.Count} document(s), kept {keptTitles.Count}.");
+        }
+
         if (action == "close_doc")
         {
             string? closeName = GetString(p, "name");
@@ -1209,6 +1284,23 @@ public sealed class SolidWorksDriver : IDisposable
                 swApp.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref actErr);
                 IComponent2? comp = asm.AddComponent5(cpath, (int)swAddComponentConfigOptions_e.swAddComponentConfigOptions_CurrentSelectedConfig, "", false, "", xm, ym, zm);
                 if (comp is null) throw new InvalidOperationException($"AddComponent5 returned null for '{cpath}'.");
+                if (swApp.GetMathUtility() is IMathUtility mathUtil)
+                {
+                    double[] xformData = new double[]
+                    {
+                        1.0, 0.0, 0.0,
+                        0.0, 1.0, 0.0,
+                        0.0, 0.0, 1.0,
+                        xm, ym, zm,
+                        1.0,
+                        0.0, 0.0, 0.0
+                    };
+                    if (mathUtil.CreateTransform(xformData) is MathTransform xform)
+                    {
+                        comp.Transform2 = xform;
+                        doc.ForceRebuild3(false);
+                    }
+                }
                 return new() { ["component_name"] = comp.Name2, ["origin_m"] = new[] { xm, ym, zm } };
             }
 

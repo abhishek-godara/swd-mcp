@@ -1,5 +1,6 @@
 """MCPServer (mcp 2.x) stdio server exposing the 16 sw-cad-ai engineering tools & mentor prompt."""
 
+import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,6 +53,19 @@ from sw_cad_ai.solvers import (
     check_cnc_dfm,
     generate_calculation_receipt,
 )
+
+
+def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
+    """Resolve MCP SolidWorks backend: explicit arg -> SW_CAD_AI_BACKEND env -> live .NET /health probe -> python."""
+    if backend is not None:
+        return resolve_bridge_backend(backend)
+    env_val = os.environ.get("SW_CAD_AI_BACKEND", "").strip()
+    if env_val:
+        return resolve_bridge_backend(env_val)
+    probe = DotNetSolidWorksBridge(timeout_sec=0.5).health()
+    if probe.get("status") == "ok":
+        return "dotnet"
+    return "python"
 
 
 def create_server() -> MCPServer:
@@ -201,7 +215,7 @@ def create_server() -> MCPServer:
         target_pid: int | None = None,
     ) -> dict[str, Any]:
         """Inspect active SolidWorks document via fail-closed Python or .NET COM bridge."""
-        active_backend = resolve_bridge_backend(backend)
+        active_backend = _resolve_mcp_backend(backend)
         if active_backend == "dotnet":
             return DotNetSolidWorksBridge().inspect_active_document(target_pid=target_pid).model_dump()
         return SolidWorksBridge().inspect_active_document().model_dump()
@@ -398,7 +412,7 @@ def create_server() -> MCPServer:
         )
         payload: dict[str, Any] = ctx.model_dump()
         if include_live_sw_mates:
-            active_backend = resolve_bridge_backend(backend)
+            active_backend = _resolve_mcp_backend(backend)
             mates_res = (
                 DotNetSolidWorksBridge().inspect_assembly_mates()
                 if active_backend == "dotnet"
@@ -449,7 +463,8 @@ def create_server() -> MCPServer:
         allow_spawn: bool = False,
     ) -> dict[str, Any]:
         """Execute a live SolidWorks COM action (Python or .NET backend) with MMGS guards & EditUndo2 rollback."""
-        res = SolidWorksExecutor(backend=backend).execute(
+        active_backend = _resolve_mcp_backend(backend)
+        res = SolidWorksExecutor(backend=active_backend).execute(
             action=action,
             params=params,
             rollback_on_error=rollback_on_error,
@@ -470,6 +485,7 @@ def create_server() -> MCPServer:
         target_pid: int | None = None,
     ) -> dict[str, Any]:
         """Capture multi-view SolidWorks viewport images (Python or .NET backend) + mass/bounds + GetWhatsWrong."""
+        active_backend = _resolve_mcp_backend(backend)
         res = run_capture_solidworks_visual(
             output_dir=output_dir,
             views=tuple(views) if views else ("isometric", "front", "top", "right"),
@@ -477,7 +493,7 @@ def create_server() -> MCPServer:
             height_px=height_px,
             density_kg_m3=density_kg_m3,
             convert_to_png=convert_to_png,
-            backend=backend,
+            backend=active_backend,
             target_pid=target_pid,
         )
         return res.model_dump()

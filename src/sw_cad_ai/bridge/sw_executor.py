@@ -62,6 +62,8 @@ _READ_ONLY_OR_VIEW_ACTIONS = {
     "new_assembly",
     "open_doc",
     "close_doc",
+    "list_open_docs",
+    "close_all_scratch_docs",
     "save_doc",
     "export_step",
     "list_equations",
@@ -278,8 +280,8 @@ class SolidWorksExecutor:
                 message=conn_msg,
             )
 
-        # Document creation / open / close actions do not require a pre-existing ActiveDoc
-        if action_key in ("new_part", "new_assembly", "open_doc", "close_doc"):
+        # Document creation / open / close / listing actions do not require a pre-existing ActiveDoc
+        if action_key in ("new_part", "new_assembly", "open_doc", "close_doc", "list_open_docs", "close_all_scratch_docs"):
             return self._exec_doc_lifecycle(action_key, sw_app, p)
         if action_key == "export_step":
             out_path = p.get("output_path")
@@ -505,6 +507,61 @@ class SolidWorksExecutor:
                     connected=True,
                     data={"closed": bool(doc_name), "name": doc_name},
                     message=f"Closed document '{doc_name}'.",
+                )
+
+            if action_key == "list_open_docs":
+                raw_docs = list(_call_or_attr(sw_app, "GetDocuments") or ())
+                docs_list = []
+                for d in raw_docs:
+                    docs_list.append(
+                        {
+                            "title": str(_call_or_attr(d, "GetTitle") or ""),
+                            "path": str(_call_or_attr(d, "GetPathName") or ""),
+                            "doc_type": int(_call_or_attr(d, "GetType") or 0),
+                            "visible": bool(getattr(d, "Visible", True)),
+                        }
+                    )
+                return ExecutionResult(
+                    status=ExecutionStatus.OK,
+                    action=action_key,
+                    sldworks_running=True,
+                    connected=True,
+                    data={"count": len(docs_list), "documents": docs_list},
+                    message=f"Found {len(docs_list)} open SolidWorks document(s).",
+                )
+
+            if action_key == "close_all_scratch_docs":
+                keep_titles = [str(k).strip() for k in (p.get("keep_titles") or []) if str(k).strip()]
+                unsaved_only = bool(p.get("unsaved_only", len(keep_titles) == 0))
+                raw_docs = list(_call_or_attr(sw_app, "GetDocuments") or ())
+                snap = [
+                    (str(_call_or_attr(d, "GetTitle") or ""), str(_call_or_attr(d, "GetPathName") or ""))
+                    for d in raw_docs
+                ]
+                closed_titles: list[str] = []
+                kept_titles: list[str] = []
+                for title, path in snap:
+                    if not title:
+                        continue
+                    stem = Path(title).stem.lower()
+                    keep = any(
+                        title.lower() == k.lower()
+                        or stem == Path(k).stem.lower()
+                        or title.lower().startswith(k.lower())
+                        for k in keep_titles
+                    )
+                    if keep or (unsaved_only and bool(path)):
+                        kept_titles.append(title)
+                        continue
+                    sw_app.CloseDoc(title)
+                    closed_titles.append(title)
+                return ExecutionResult(
+                    status=ExecutionStatus.OK,
+                    action=action_key,
+                    sldworks_running=True,
+                    connected=True,
+                    data={"closed_count": len(closed_titles), "closed_titles": closed_titles, "kept_titles": kept_titles},
+                    message=f"Closed {len(closed_titles)} document(s), kept {len(kept_titles)}.",
                 )
 
             # open_doc
@@ -1055,25 +1112,29 @@ class SolidWorksExecutor:
             if mname not in _MATE_TYPE_IDS:
                 raise KeyError(f"Unsupported mate_type '{mname}'")
             mtype_id = _MATE_TYPE_IDS[mname]
-            r1p = [mm_to_m(v) for v in p["ray1_pos_mm"][:3]]
+            r1_raw = p["ray1_origin_mm"] if "ray1_origin_mm" in p else p["ray1_pos_mm"]
+            r2_raw = p["ray2_origin_mm"] if "ray2_origin_mm" in p else p["ray2_pos_mm"]
+            r1p = [mm_to_m(v) for v in r1_raw[:3]]
             r1d = [float(v) for v in p["ray1_dir"][:3]]
-            r2p = [mm_to_m(v) for v in p["ray2_pos_mm"][:3]]
+            r2p = [mm_to_m(v) for v in r2_raw[:3]]
             r2d = [float(v) for v in p["ray2_dir"][:3]]
-            ray_rad = mm_to_m(p.get("ray_radius_mm", 2.0))
+            ray_rad = mm_to_m(p.get("ray_radius_mm", 1.0))
+            type_wanted = int(p.get("type_wanted", 2))
             align = int(p.get("alignment", 0))
             dist_m = mm_to_m(p.get("distance_mm", 0.0))
             ang_rad = deg_to_rad(p.get("angle_deg", 0.0))
             preview = {
                 "mate_type": mname,
                 "mate_type_id": mtype_id,
-                "ray1_pos_m": r1p,
-                "ray2_pos_m": r2p,
+                "ray1_origin_m": r1p,
+                "ray2_origin_m": r2p,
                 "ray_radius_m": ray_rad,
+                "alignment": align,
             }
             ext = _call_or_attr(doc, "Extension")
             doc.ClearSelection2(True)
-            hit1 = bool(ext.SelectByRay(r1p[0], r1p[1], r1p[2], r1d[0], r1d[1], r1d[2], ray_rad, 2, False, 1, 0))
-            hit2 = bool(ext.SelectByRay(r2p[0], r2p[1], r2p[2], r2d[0], r2d[1], r2d[2], ray_rad, 2, True, 1, 0))
+            hit1 = bool(ext.SelectByRay(r1p[0], r1p[1], r1p[2], r1d[0], r1d[1], r1d[2], ray_rad, type_wanted, False, 1, 0))
+            hit2 = bool(ext.SelectByRay(r2p[0], r2p[1], r2p[2], r2d[0], r2d[1], r2d[2], ray_rad, type_wanted, True, 1, 0))
             if not (hit1 and hit2):
                 raise RuntimeError(f"SelectByRay failed to pick both entities (hit1={hit1}, hit2={hit2}).")
             if hasattr(doc, "_oleobj_"):

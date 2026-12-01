@@ -440,3 +440,25 @@ def test_fourbar_catalog_and_python_executor_actions() -> None:
     close_res = executor.execute("close_doc", {"name": "Link1_Ground.SLDPRT"})
     assert close_res.status == ExecutionStatus.OK
     assert ("CloseDoc", "Link1_Ground.SLDPRT") in recorded
+
+    list_hits = discover_solidworks_actions("list open docs", limit=5)
+    assert any(m.name == "list_open_docs" for m in list_hits.matches)
+    scratch_hits = discover_solidworks_actions("close all scratch docs", limit=5)
+    assert any(m.name == "close_all_scratch_docs" for m in scratch_hits.matches)
+
+    open_docs = [
+        SimpleNamespace(GetTitle=lambda: "FourBar_CrankRocker.SLDASM", GetPathName=lambda: "D:\\fourbar\\FourBar_CrankRocker.SLDASM", GetType=lambda: 2, Visible=True),
+        SimpleNamespace(GetTitle=lambda: "Part11", GetPathName=lambda: "", GetType=lambda: 1, Visible=True),
+        SimpleNamespace(GetTitle=lambda: "Link3_Coupler.SLDPRT", GetPathName=lambda: "D:\\fourbar\\Link3_Coupler.SLDPRT", GetType=lambda: 1, Visible=True),
+    ]
+    sw_app.GetDocuments = lambda: open_docs
+
+    listed = executor.execute("list_open_docs", {})
+    assert listed.status == ExecutionStatus.OK
+    assert listed.data["count"] == 3
+
+    cleaned = executor.execute("close_all_scratch_docs", {"keep_titles": ["FourBar_CrankRocker"], "unsaved_only": False})
+    assert cleaned.status == ExecutionStatus.OK
+    assert cleaned.data["closed_count"] == 2
+    assert set(cleaned.data["closed_titles"]) == {"Part11", "Link3_Coupler.SLDPRT"}
+    assert cleaned.data["kept_titles"] == ["FourBar_CrankRocker.SLDASM"]
