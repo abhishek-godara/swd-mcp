@@ -101,6 +101,11 @@ class ExecutionResult(BaseModel):
     action: str
     sldworks_running: bool
     connected: bool
+    bound_pid: int | None = None
+    bound_hwnd: int | None = None
+    running_pids: list[int] = Field(default_factory=list)
+    visible_sldworks_processes: list[dict[str, Any]] = Field(default_factory=list)
+    multiple_windows: bool = False
     data: dict[str, Any] = Field(default_factory=dict)
     whats_wrong_before: int | None = None
     whats_wrong_after: int | None = None
@@ -234,6 +239,8 @@ class SolidWorksExecutor:
         *,
         rollback_on_error: bool = True,
         backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+        allow_spawn: bool = False,
     ) -> ExecutionResult:
         """Execute a single SolidWorks action with MMGS unit conversion and GetWhatsWrong rollback."""
         active_backend = resolve_bridge_backend(backend) if backend is not None else self._backend
@@ -245,6 +252,8 @@ class SolidWorksExecutor:
                 action_key,
                 p,
                 rollback_on_error=rollback_on_error,
+                target_pid=target_pid,
+                allow_spawn=allow_spawn,
             )
             return ExecutionResult.model_validate(raw)
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SolidWorks.Interop.sldworks;
@@ -15,13 +16,20 @@ public sealed record WhatsWrongItemDto(
 public sealed record BridgeExecutionRequest(
     [property: JsonPropertyName("action")] string Action,
     [property: JsonPropertyName("params")] Dictionary<string, JsonElement>? Params = null,
-    [property: JsonPropertyName("rollback_on_error")] bool RollbackOnError = true);
+    [property: JsonPropertyName("rollback_on_error")] bool RollbackOnError = true,
+    [property: JsonPropertyName("target_pid")] int? TargetPid = null,
+    [property: JsonPropertyName("allow_spawn")] bool AllowSpawn = false);
 
 public sealed record BridgeExecutionResponse(
     [property: JsonPropertyName("status")] string Status,
     [property: JsonPropertyName("action")] string Action,
     [property: JsonPropertyName("sldworks_running")] bool SldWorksRunning,
     [property: JsonPropertyName("connected")] bool Connected,
+    [property: JsonPropertyName("bound_pid")] int? BoundPid,
+    [property: JsonPropertyName("bound_hwnd")] long? BoundHwnd,
+    [property: JsonPropertyName("running_pids")] IReadOnlyList<int> RunningPids,
+    [property: JsonPropertyName("visible_sldworks_processes")] IReadOnlyList<VisibleSolidWorksWindow> VisibleSldWorksProcesses,
+    [property: JsonPropertyName("multiple_windows")] bool MultipleWindows,
     [property: JsonPropertyName("data")] Dictionary<string, object?> Data,
     [property: JsonPropertyName("whats_wrong_before")] int? WhatsWrongBefore,
     [property: JsonPropertyName("whats_wrong_after")] int? WhatsWrongAfter,
@@ -31,13 +39,26 @@ public sealed record BridgeExecutionResponse(
     [property: JsonPropertyName("message")] string Message);
 
 /// <summary>
-/// Early-bound SolidWorks COM automation driver running inside an STA apartment with IOleMessageFilter.
+/// Early-bound SolidWorks COM driver on a persistent STA thread with ROT attachment,
+/// explicit PID/HWND binding, and zero silent zombie process spawning.
 /// </summary>
 public sealed class SolidWorksDriver : IDisposable
 {
     private const double MmToM = 1.0 / 1000.0;
     private readonly DialogWatchdog _watchdog = new();
     private readonly BlockingWorkQueue _staQueue = new();
+
+    private ISldWorks? _boundApp;
+    private int? _boundPid;
+    private long? _boundHwnd;
+
+    private static readonly string[] ProgIdCandidates =
+    {
+        "SldWorks.Application",
+        "SldWorks.Application.34",
+        "SldWorks.Application.33",
+        "SldWorks.Application.32",
+    };
 
     private static readonly Dictionary<string, int> ViewIds = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -69,47 +90,252 @@ public sealed class SolidWorksDriver : IDisposable
 
     public static bool IsSldWorksRunning() => Process.GetProcessesByName("SLDWORKS").Length > 0;
 
+    public Dictionary<string, object?> GetHealth()
+        => _staQueue.Invoke(GetHealthOnSta);
+
     public BridgeExecutionResponse Execute(BridgeExecutionRequest req)
         => _staQueue.Invoke(() => ExecuteOnSta(req));
 
-    public Dictionary<string, object?> InspectActive()
-        => _staQueue.Invoke(InspectActiveOnSta);
+    public Dictionary<string, object?> InspectActive(int? targetPid = null)
+        => _staQueue.Invoke(() => InspectActiveOnSta(targetPid));
 
-    public Dictionary<string, object?> InspectAssemblyMates()
-        => _staQueue.Invoke(InspectAssemblyMatesOnSta);
+    public Dictionary<string, object?> InspectAssemblyMates(int? targetPid = null)
+        => _staQueue.Invoke(() => InspectAssemblyMatesOnSta(targetPid));
 
-    public Dictionary<string, object?> CaptureVisual(string outputDir, IReadOnlyList<string> views, int widthPx, int heightPx, double densityKgM3)
-        => _staQueue.Invoke(() => CaptureVisualOnSta(outputDir, views, widthPx, heightPx, densityKgM3));
+    public Dictionary<string, object?> CaptureVisual(
+        string outputDir,
+        IReadOnlyList<string> views,
+        int widthPx,
+        int heightPx,
+        double densityKgM3,
+        int? targetPid = null)
+        => _staQueue.Invoke(() => CaptureVisualOnSta(outputDir, views, widthPx, heightPx, densityKgM3, targetPid));
 
-    private static ISldWorks? AttachRunningSolidWorks()
+    private static long ReadHwnd(ISldWorks swApp)
     {
-        if (!IsSldWorksRunning())
-        {
-            return null;
-        }
         try
         {
-            int hrClsid = CLSIDFromProgID("SldWorks.Application", out Guid clsid);
-            if (hrClsid == 0)
+            if (swApp.IFrameObject() is IFrame frame)
             {
-                int hrActive = GetActiveObject(ref clsid, IntPtr.Zero, out object activeObj);
-                if (hrActive == 0 && activeObj is ISldWorks swActive)
-                {
-                    return swActive;
-                }
+                return frame.GetHWnd();
             }
         }
         catch
         {
-            // Fall through to Activator.CreateInstance only because SLDWORKS.exe is confirmed running.
+            // Ignore frame read errors
+        }
+        return 0;
+    }
+
+    private static void EnsureVisibleAndMaximized(ISldWorks swApp)
+    {
+        try
+        {
+            if (!swApp.Visible) swApp.Visible = true;
+            if (!swApp.UserControl) swApp.UserControl = true;
+            swApp.FrameState = (int)swWindowState_e.swWindowMaximized;
+        }
+        catch
+        {
+            // Ignore FrameState errors while modal is active
+        }
+    }
+
+    private (ISldWorks? App, string Status, bool MultipleWindows, string ErrorMessage) ResolveBoundSolidWorksOnSta(
+        int? targetPid,
+        bool allowSpawn)
+    {
+        var runningPids = DialogWatchdog.GetRunningSldWorksPids();
+        var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+
+        if (_boundApp is not null)
+        {
+            try
+            {
+                int alivePid = _boundApp.GetProcessID();
+                if (runningPids.Contains(alivePid) && (!targetPid.HasValue || alivePid == targetPid.Value))
+                {
+                    _boundPid = alivePid;
+                    long hwnd = ReadHwnd(_boundApp);
+                    if (hwnd != 0) _boundHwnd = hwnd;
+                    EnsureVisibleAndMaximized(_boundApp);
+                    return (_boundApp, "ok", false, "");
+                }
+            }
+            catch
+            {
+                // Stale COM RCW — rebind cleanly
+            }
+            _boundApp = null;
+            _boundPid = null;
+            _boundHwnd = null;
+        }
+
+        if (visibleWindows.Count > 1 && !targetPid.HasValue)
+        {
+            string summary = string.Join(", ", visibleWindows.Select(w => $"PID {w.Pid} ('{w.Title}')"));
+            return (
+                null,
+                "blocked",
+                true,
+                $"Multiple visible SolidWorks windows are open ({summary}). Specify target_pid before attaching."
+            );
+        }
+
+        if (runningPids.Count > 0)
+        {
+            _watchdog.DismissWelcomeModals(targetPid);
+
+            ISldWorks? attached = TryAttachViaGetActiveObject(targetPid) ?? TryAttachViaRotEnumeration(targetPid);
+            if (attached is not null)
+            {
+                _boundApp = attached;
+                _boundPid = attached.GetProcessID();
+                _boundHwnd = ReadHwnd(attached);
+                EnsureVisibleAndMaximized(attached);
+                return (_boundApp, "ok", false, "");
+            }
+
+            string pidList = string.Join(", ", runningPids);
+            string deskName = GetCurrentDesktopName();
+            return (
+                null,
+                "unavailable",
+                false,
+                $"SLDWORKS.exe is already running (PID(s): {pidList}), but COM ROT GetActiveObject/IRunningObjectTable " +
+                $"returned MK_E_UNAVAILABLE (-2147221021; current desktop='{deskName}'). " +
+                $"Refusing to spawn a duplicate hidden SolidWorks process. Run SwCadAi.DotNetBridge.exe in the same " +
+                $"desktop/UAC elevation as SolidWorks and dismiss any blocking Welcome modal."
+            );
+        }
+
+        if (!allowSpawn)
+        {
+            return (null, "unavailable", false, "SLDWORKS.exe is not running.");
         }
 
         Type? swType = Type.GetTypeFromProgID("SldWorks.Application");
         if (swType is null)
         {
+            return (null, "unavailable", false, "SldWorks.Application ProgID is not registered.");
+        }
+        if (Activator.CreateInstance(swType) is not ISldWorks spawned)
+        {
+            return (null, "unavailable", false, "Failed to create visible SldWorks.Application instance.");
+        }
+
+        spawned.Visible = true;
+        spawned.UserControl = true;
+        spawned.FrameState = (int)swWindowState_e.swWindowMaximized;
+        _boundApp = spawned;
+        _boundPid = spawned.GetProcessID();
+        _boundHwnd = ReadHwnd(spawned);
+        return (_boundApp, "ok", false, "");
+    }
+
+    private static ISldWorks? TryAttachViaGetActiveObject(int? targetPid)
+    {
+        foreach (string progId in ProgIdCandidates)
+        {
+            try
+            {
+                if (CLSIDFromProgID(progId, out Guid clsid) != 0) continue;
+                if (GetActiveObject(ref clsid, IntPtr.Zero, out object obj) == 0 && obj is ISldWorks sw)
+                {
+                    if (!targetPid.HasValue || sw.GetProcessID() == targetPid.Value)
+                    {
+                        return sw;
+                    }
+                }
+            }
+            catch
+            {
+                // Try next ProgID
+            }
+        }
+        return null;
+    }
+
+    private static ISldWorks? TryAttachViaRotEnumeration(int? targetPid)
+    {
+        if (GetRunningObjectTable(0, out IRunningObjectTable rot) != 0 ||
+            CreateBindCtx(0, out IBindCtx ctx) != 0)
+        {
             return null;
         }
-        return Activator.CreateInstance(swType) as ISldWorks;
+
+        try
+        {
+            rot.EnumRunning(out IEnumMoniker enumMoniker);
+            IMoniker[] monikers = new IMoniker[1];
+            while (enumMoniker.Next(1, monikers, IntPtr.Zero) == 0)
+            {
+                IMoniker moniker = monikers[0];
+                try
+                {
+                    moniker.GetDisplayName(ctx, null, out string displayName);
+                    if (string.IsNullOrEmpty(displayName) ||
+                        (!displayName.Contains("SldWorks", StringComparison.OrdinalIgnoreCase) &&
+                         !displayName.Contains("SolidWorks", StringComparison.OrdinalIgnoreCase) &&
+                         !displayName.Contains("F16137", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+                    if (rot.GetObject(moniker, out object obj) == 0 && obj is ISldWorks sw)
+                    {
+                        if (!targetPid.HasValue || sw.GetProcessID() == targetPid.Value)
+                        {
+                            return sw;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Skip unreadable moniker
+                }
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(ctx);
+            Marshal.ReleaseComObject(rot);
+        }
+        return null;
+    }
+
+    private Dictionary<string, object?> GetHealthOnSta()
+    {
+        var runningPids = DialogWatchdog.GetRunningSldWorksPids();
+        var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+
+        if (_boundApp is not null)
+        {
+            try
+            {
+                _boundPid = _boundApp.GetProcessID();
+                long hwnd = ReadHwnd(_boundApp);
+                if (hwnd != 0) _boundHwnd = hwnd;
+            }
+            catch
+            {
+                _boundApp = null;
+                _boundPid = null;
+                _boundHwnd = null;
+            }
+        }
+
+        return new()
+        {
+            ["status"] = "ok",
+            ["backend"] = "dotnet",
+            ["sldworks_running"] = runningPids.Count > 0,
+            ["running_pids"] = runningPids,
+            ["bound_pid"] = _boundPid,
+            ["bound_hwnd"] = _boundHwnd,
+            ["visible_sldworks_processes"] = visibleWindows,
+            ["multiple_windows"] = visibleWindows.Count > 1 && !_boundPid.HasValue,
+            ["desktop"] = GetCurrentDesktopName(),
+        };
     }
 
     private static List<WhatsWrongItemDto> ReadWhatsWrong(IModelDocExtension ext)
@@ -136,33 +362,28 @@ public sealed class SolidWorksDriver : IDisposable
         return items;
     }
 
-    private Dictionary<string, object?> InspectActiveOnSta()
+    private Dictionary<string, object?> InspectActiveOnSta(int? targetPid)
     {
-        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false);
-        if (!IsSldWorksRunning())
-        {
-            return new()
-            {
-                ["status"] = "unavailable",
-                ["sldworks_running"] = false,
-                ["connected"] = false,
-                ["whats_wrong_count"] = null,
-                ["dialogs_detected"] = dialogs,
-                ["message"] = "SLDWORKS.exe is not running.",
-            };
-        }
+        var runningPids = DialogWatchdog.GetRunningSldWorksPids();
+        var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false, targetPid: targetPid ?? _boundPid);
 
-        ISldWorks? swApp = AttachRunningSolidWorks();
+        var (swApp, connStatus, multipleWin, errMsg) = ResolveBoundSolidWorksOnSta(targetPid, allowSpawn: false);
         if (swApp is null)
         {
             return new()
             {
-                ["status"] = "unavailable",
-                ["sldworks_running"] = true,
+                ["status"] = connStatus,
+                ["sldworks_running"] = runningPids.Count > 0,
                 ["connected"] = false,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = multipleWin,
                 ["whats_wrong_count"] = null,
                 ["dialogs_detected"] = dialogs,
-                ["message"] = "Failed to connect to SldWorks.Application COM instance.",
+                ["message"] = errMsg,
             };
         }
 
@@ -173,6 +394,11 @@ public sealed class SolidWorksDriver : IDisposable
                 ["status"] = "blocked",
                 ["sldworks_running"] = true,
                 ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
                 ["whats_wrong_count"] = null,
                 ["dialogs_detected"] = dialogs,
                 ["message"] = "SolidWorks is running, but no active document is open.",
@@ -198,6 +424,11 @@ public sealed class SolidWorksDriver : IDisposable
                 ["status"] = "ok",
                 ["sldworks_running"] = true,
                 ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
                 ["title"] = title,
                 ["path_name"] = string.IsNullOrWhiteSpace(pathName) ? null : pathName,
                 ["doc_type"] = docType,
@@ -216,6 +447,11 @@ public sealed class SolidWorksDriver : IDisposable
                 ["status"] = "blocked",
                 ["sldworks_running"] = true,
                 ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
                 ["whats_wrong_count"] = null,
                 ["dialogs_detected"] = dialogs,
                 ["message"] = $"SolidWorks document inspection blocked: {ex.Message}",
@@ -223,30 +459,27 @@ public sealed class SolidWorksDriver : IDisposable
         }
     }
 
-    private Dictionary<string, object?> InspectAssemblyMatesOnSta()
+    private Dictionary<string, object?> InspectAssemblyMatesOnSta(int? targetPid)
     {
-        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false);
-        if (!IsSldWorksRunning())
-        {
-            return new()
-            {
-                ["status"] = "unavailable",
-                ["sldworks_running"] = false,
-                ["connected"] = false,
-                ["dialogs_detected"] = dialogs,
-                ["message"] = "SLDWORKS.exe is not running.",
-            };
-        }
-        ISldWorks? swApp = AttachRunningSolidWorks();
+        var runningPids = DialogWatchdog.GetRunningSldWorksPids();
+        var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false, targetPid: targetPid ?? _boundPid);
+
+        var (swApp, connStatus, multipleWin, errMsg) = ResolveBoundSolidWorksOnSta(targetPid, allowSpawn: false);
         if (swApp is null)
         {
             return new()
             {
-                ["status"] = "unavailable",
-                ["sldworks_running"] = true,
+                ["status"] = connStatus,
+                ["sldworks_running"] = runningPids.Count > 0,
                 ["connected"] = false,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = multipleWin,
                 ["dialogs_detected"] = dialogs,
-                ["message"] = "Failed to connect to SldWorks.Application.",
+                ["message"] = errMsg,
             };
         }
         if (swApp.ActiveDoc is not IModelDoc2 doc)
@@ -256,6 +489,11 @@ public sealed class SolidWorksDriver : IDisposable
                 ["status"] = "blocked",
                 ["sldworks_running"] = true,
                 ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
                 ["dialogs_detected"] = dialogs,
                 ["message"] = "No active SolidWorks document open.",
             };
@@ -267,6 +505,11 @@ public sealed class SolidWorksDriver : IDisposable
                 ["status"] = "blocked",
                 ["sldworks_running"] = true,
                 ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
                 ["title"] = doc.GetTitle(),
                 ["dialogs_detected"] = dialogs,
                 ["message"] = $"Active document '{doc.GetTitle()}' is not an ASSEMBLY.",
@@ -334,6 +577,11 @@ public sealed class SolidWorksDriver : IDisposable
                 ["status"] = "ok",
                 ["sldworks_running"] = true,
                 ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
                 ["title"] = doc.GetTitle(),
                 ["component_count"] = comps.Count,
                 ["components"] = comps,
@@ -352,6 +600,11 @@ public sealed class SolidWorksDriver : IDisposable
                 ["status"] = "blocked",
                 ["sldworks_running"] = true,
                 ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
                 ["dialogs_detected"] = dialogs,
                 ["message"] = $"Assembly mate inspection blocked: {ex.Message}",
             };
@@ -360,24 +613,23 @@ public sealed class SolidWorksDriver : IDisposable
 
     private BridgeExecutionResponse ExecuteOnSta(BridgeExecutionRequest req)
     {
-        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false);
+        var runningPids = DialogWatchdog.GetRunningSldWorksPids();
+        var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false, targetPid: req.TargetPid ?? _boundPid);
         string action = req.Action.Trim().ToLowerInvariant();
         var p = req.Params ?? new Dictionary<string, JsonElement>();
 
-        if (!IsSldWorksRunning())
-        {
-            return new BridgeExecutionResponse(
-                "unavailable", action, false, false, new(), null, null, new(), false, dialogs,
-                "SLDWORKS.exe is not running.");
-        }
-
-        ISldWorks? swApp = AttachRunningSolidWorks();
+        var (swApp, connStatus, multipleWin, errMsg) = ResolveBoundSolidWorksOnSta(req.TargetPid, req.AllowSpawn);
         if (swApp is null)
         {
             return new BridgeExecutionResponse(
-                "unavailable", action, true, false, new(), null, null, new(), false, dialogs,
-                "Failed to connect to SldWorks.Application.");
+                connStatus, action, runningPids.Count > 0, false,
+                _boundPid, _boundHwnd, runningPids, visibleWindows, multipleWin,
+                new(), null, null, new(), false, dialogs, errMsg);
         }
+
+        runningPids = DialogWatchdog.GetRunningSldWorksPids();
+        visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
 
         if (action is "new_part" or "new_assembly")
         {
@@ -388,25 +640,41 @@ public sealed class SolidWorksDriver : IDisposable
             if (string.IsNullOrWhiteSpace(tpl))
             {
                 return new BridgeExecutionResponse(
-                    "blocked", action, true, true, new(), null, null, new(), false, dialogs,
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new(), null, null, new(), false, dialogs,
                     $"SolidWorks default template (pref {prefIdx}) is empty.");
             }
             if (swApp.NewDocument(tpl, 0, 0, 0) is not IModelDoc2 created)
             {
                 return new BridgeExecutionResponse(
-                    "blocked", action, true, true, new(), null, null, new(), false, dialogs,
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new(), null, null, new(), false, dialogs,
                     "NewDocument returned null.");
             }
+
+            _watchdog.DismissWelcomeModals(_boundPid);
+            EnsureVisibleAndMaximized(swApp);
+            int actErr = 0;
+            try
+            {
+                swApp.ActivateDoc3(created.GetTitle(), false, (int)swRebuildOnActivation_e.swUserDecision, ref actErr);
+            }
+            catch
+            {
+                // Ignore ActivateDoc3 error if already active
+            }
+
             return new BridgeExecutionResponse(
-                "ok", action, true, true,
-                new() { ["title"] = created.GetTitle(), ["template_path"] = tpl },
-                0, 0, new(), false, dialogs, $"Created '{created.GetTitle()}'.");
+                "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new() { ["title"] = created.GetTitle(), ["template_path"] = tpl, ["activate_errors"] = actErr },
+                0, 0, new(), false, dialogs, $"Created '{created.GetTitle()}' in PID {_boundPid}.");
         }
 
         if (swApp.ActiveDoc is not IModelDoc2 doc)
         {
             return new BridgeExecutionResponse(
-                "blocked", action, true, true, new(), null, null, new(), false, dialogs,
+                "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new(), null, null, new(), false, dialogs,
                 $"No active SolidWorks document open for action '{action}'.");
         }
 
@@ -418,7 +686,8 @@ public sealed class SolidWorksDriver : IDisposable
         catch (Exception ex)
         {
             return new BridgeExecutionResponse(
-                "blocked", action, true, true, new(), null, null, new(), false, dialogs,
+                "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new(), null, null, new(), false, dialogs,
                 $"Pre-action GetWhatsWrong failed: {ex.Message}");
         }
 
@@ -430,7 +699,8 @@ public sealed class SolidWorksDriver : IDisposable
         catch (Exception ex)
         {
             return new BridgeExecutionResponse(
-                "blocked", action, true, true, new(), beforeItems.Count, null, new(), false, dialogs,
+                "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new(), beforeItems.Count, null, new(), false, dialogs,
                 $"COM execution failed for '{action}': {ex.Message}");
         }
 
@@ -445,19 +715,20 @@ public sealed class SolidWorksDriver : IDisposable
                 doc.EditUndo2(1);
                 doc.ForceRebuild3(false);
                 return new BridgeExecutionResponse(
-                    "rolled_back", action, true, true, data, beforeItems.Count, afterItems.Count,
-                    newErrors, true, dialogs,
+                    "rolled_back", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    data, beforeItems.Count, afterItems.Count, newErrors, true, dialogs,
                     $"Rolled back '{action}' via EditUndo2 due to {newErrors.Count} new GetWhatsWrong error(s).");
             }
             return new BridgeExecutionResponse(
-                "blocked", action, true, true, data, beforeItems.Count, afterItems.Count,
-                newErrors, false, dialogs,
+                "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                data, beforeItems.Count, afterItems.Count, newErrors, false, dialogs,
                 $"Action '{action}' introduced {newErrors.Count} GetWhatsWrong error(s).");
         }
 
         return new BridgeExecutionResponse(
-            "ok", action, true, true, data, beforeItems.Count, afterItems.Count,
-            new(), false, dialogs, $"Executed '{action}' successfully via .NET COM.");
+            "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+            data, beforeItems.Count, afterItems.Count, new(), false, dialogs,
+            $"Executed '{action}' successfully via .NET COM (PID {_boundPid}).");
     }
 
     private static Dictionary<string, object?> DispatchDocAction(
@@ -579,7 +850,6 @@ public sealed class SolidWorksDriver : IDisposable
                 bool flipDir = GetBool(p, "flip_direction", false);
                 double draftRad = GetDouble(p, "draft_deg", 0) * Math.PI / 180.0;
                 int endCond = thru ? (int)swEndConditions_e.swEndCondThroughAll : (int)swEndConditions_e.swEndCondBlind;
-                // When through_all=true, cut both directions (Sd=false) so sketches on datum planes never cut into empty air.
                 IFeature? feat = fm.FeatureCut4(
                     !thru, flipSide, flipDir,
                     endCond, thru ? endCond : 0,
@@ -703,21 +973,43 @@ public sealed class SolidWorksDriver : IDisposable
         IReadOnlyList<string> views,
         int widthPx,
         int heightPx,
-        double densityKgM3)
+        double densityKgM3,
+        int? targetPid)
     {
-        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false);
-        if (!IsSldWorksRunning())
-        {
-            return new() { ["status"] = "unavailable", ["sldworks_running"] = false, ["connected"] = false, ["message"] = "SLDWORKS.exe is not running." };
-        }
-        ISldWorks? swApp = AttachRunningSolidWorks();
+        var runningPids = DialogWatchdog.GetRunningSldWorksPids();
+        var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false, targetPid: targetPid ?? _boundPid);
+
+        var (swApp, connStatus, multipleWin, errMsg) = ResolveBoundSolidWorksOnSta(targetPid, allowSpawn: false);
         if (swApp is null)
         {
-            return new() { ["status"] = "unavailable", ["sldworks_running"] = true, ["connected"] = false, ["message"] = "Failed to connect to SldWorks.Application." };
+            return new()
+            {
+                ["status"] = connStatus,
+                ["sldworks_running"] = runningPids.Count > 0,
+                ["connected"] = false,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = multipleWin,
+                ["message"] = errMsg,
+            };
         }
         if (swApp.ActiveDoc is not IModelDoc2 doc)
         {
-            return new() { ["status"] = "blocked", ["sldworks_running"] = true, ["connected"] = true, ["message"] = "No active document open." };
+            return new()
+            {
+                ["status"] = "blocked",
+                ["sldworks_running"] = true,
+                ["connected"] = true,
+                ["bound_pid"] = _boundPid,
+                ["bound_hwnd"] = _boundHwnd,
+                ["running_pids"] = runningPids,
+                ["visible_sldworks_processes"] = visibleWindows,
+                ["multiple_windows"] = false,
+                ["message"] = "No active document open.",
+            };
         }
 
         string fullDir = Path.GetFullPath(outputDir);
@@ -801,14 +1093,37 @@ public sealed class SolidWorksDriver : IDisposable
             ["status"] = "ok",
             ["sldworks_running"] = true,
             ["connected"] = true,
+            ["bound_pid"] = _boundPid,
+            ["bound_hwnd"] = _boundHwnd,
+            ["running_pids"] = runningPids,
+            ["visible_sldworks_processes"] = visibleWindows,
+            ["multiple_windows"] = false,
             ["title"] = title,
             ["captured_views"] = captured,
             ["mass_and_bounds"] = massAndBounds,
             ["whats_wrong_count"] = ww.Count,
             ["whats_wrong_items"] = ww,
             ["dialogs_detected"] = dialogs,
-            ["message"] = $"Captured {captured.Count} view(s) via .NET COM for '{title}'.",
+            ["message"] = $"Captured {captured.Count} view(s) via .NET COM for '{title}' (PID {_boundPid}).",
         };
+    }
+
+    private static string GetCurrentDesktopName()
+    {
+        try
+        {
+            IntPtr hDesk = GetThreadDesktop(GetCurrentThreadId());
+            var buf = new System.Text.StringBuilder(256);
+            if (GetUserObjectInformationW(hDesk, 2, buf, buf.Capacity * 2, out _))
+            {
+                return buf.ToString();
+            }
+        }
+        catch
+        {
+            // Ignore desktop query error
+        }
+        return "unknown";
     }
 
     private static List<WhatsWrongItemDto> DiffNewErrors(List<WhatsWrongItemDto> before, List<WhatsWrongItemDto> after)
@@ -858,6 +1173,21 @@ public sealed class SolidWorksDriver : IDisposable
 
     [DllImport("oleaut32.dll")]
     private static extern int GetActiveObject(ref Guid rclsid, IntPtr pvReserved, [MarshalAs(UnmanagedType.IUnknown)] out object ppunk);
+
+    [DllImport("ole32.dll")]
+    private static extern int GetRunningObjectTable(int reserved, out IRunningObjectTable pprot);
+
+    [DllImport("ole32.dll")]
+    private static extern int CreateBindCtx(int reserved, out IBindCtx ppbc);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetThreadDesktop(uint dwThreadId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetUserObjectInformationW(IntPtr hObj, int nIndex, System.Text.StringBuilder pvInfo, int nLength, out int lpnLengthNeeded);
 
     private sealed class BlockingWorkQueue : IDisposable
     {

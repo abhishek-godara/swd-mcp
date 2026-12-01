@@ -49,6 +49,11 @@ class SolidWorksVisualReport(BaseModel):
     status: BridgeStatus
     sldworks_running: bool
     connected: bool
+    bound_pid: int | None = None
+    bound_hwnd: int | None = None
+    running_pids: list[int] = Field(default_factory=list)
+    visible_sldworks_processes: list[dict[str, Any]] = Field(default_factory=list)
+    multiple_windows: bool = False
     title: str | None = None
     captured_views: list[CapturedView] = Field(default_factory=list)
     mass_and_bounds: MassAndBoundsSummary | None = None
@@ -165,6 +170,7 @@ def capture_solidworks_visual(
     bridge: SolidWorksBridge | None = None,
     backend: BridgeBackend | None = None,
     dotnet_bridge: DotNetSolidWorksBridge | None = None,
+    target_pid: int | None = None,
 ) -> SolidWorksVisualReport:
     """Capture multi-view SolidWorks viewport images + mass/bounds + GetWhatsWrong."""
     active_backend = resolve_bridge_backend(backend) if backend is not None else resolve_bridge_backend()
@@ -176,6 +182,7 @@ def capture_solidworks_visual(
             width_px=width_px,
             height_px=height_px,
             density_kg_m3=density_kg_m3,
+            target_pid=target_pid,
         )
         return SolidWorksVisualReport.model_validate(raw)
 

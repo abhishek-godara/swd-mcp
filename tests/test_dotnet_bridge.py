@@ -72,12 +72,16 @@ def test_live_dotnet_sidecar_exe_health_and_fail_closed() -> None:
 
         assert health.get("status") == "ok"
         assert health.get("backend") == "dotnet"
+        assert "bound_pid" in health
+        assert "bound_hwnd" in health
+        assert "visible_sldworks_processes" in health
 
-        # When SLDWORKS.exe is not running, the real .NET STA sidecar must fail closed
+        # Never spawns duplicate hidden SolidWorks process when SLDWORKS.exe is already running or absent
         if not health.get("sldworks_running"):
             insp = client.inspect_active_document()
             assert insp.status == BridgeStatus.UNAVAILABLE
             assert insp.whats_wrong_count is None
+            assert insp.bound_pid is None
 
             mates = client.inspect_assembly_mates()
             assert mates.status == BridgeStatus.UNAVAILABLE
@@ -87,6 +91,17 @@ def test_live_dotnet_sidecar_exe_health_and_fail_closed() -> None:
                 dotnet_bridge=client,
             ).execute("extrude_boss", {"depth_mm": 10.0})
             assert exec_res.status == ExecutionStatus.UNAVAILABLE
+        else:
+            # When SLDWORKS.exe IS running outside this isolated desktop, sidecar must fail closed
+            # cleanly rather than spawning a hidden zombie process!
+            before_count = len(health.get("running_pids", []))
+            exec_res = SolidWorksExecutor(
+                backend="dotnet",
+                dotnet_bridge=client,
+            ).execute("new_part", {})
+            assert exec_res.status in {ExecutionStatus.OK, ExecutionStatus.UNAVAILABLE, ExecutionStatus.BLOCKED}
+            after_health = client.health()
+            assert len(after_health.get("running_pids", [])) == before_count
     finally:
         proc.terminate()
         try:

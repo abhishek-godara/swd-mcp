@@ -55,6 +55,11 @@ class SolidWorksInspectionResult(BaseModel):
     status: BridgeStatus
     sldworks_running: bool
     connected: bool
+    bound_pid: int | None = None
+    bound_hwnd: int | None = None
+    running_pids: list[int] = Field(default_factory=list)
+    visible_sldworks_processes: list[dict[str, Any]] = Field(default_factory=list)
+    multiple_windows: bool = False
     title: str | None = None
     path_name: str | None = None
     doc_type: str | None = None
@@ -102,6 +107,11 @@ class SolidWorksAssemblyMatesResult(BaseModel):
     status: BridgeStatus
     sldworks_running: bool
     connected: bool
+    bound_pid: int | None = None
+    bound_hwnd: int | None = None
+    running_pids: list[int] = Field(default_factory=list)
+    visible_sldworks_processes: list[dict[str, Any]] = Field(default_factory=list)
+    multiple_windows: bool = False
     title: str | None = None
     component_count: int | None = None
     components: list[AssemblyComponentInfo] = Field(default_factory=list)

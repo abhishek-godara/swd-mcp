@@ -198,11 +198,12 @@ def create_server() -> MCPServer:
     @mcp.tool()
     def inspect_solidworks_active(
         backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
     ) -> dict[str, Any]:
         """Inspect active SolidWorks document via fail-closed Python or .NET COM bridge."""
         active_backend = resolve_bridge_backend(backend)
         if active_backend == "dotnet":
-            return DotNetSolidWorksBridge().inspect_active_document().model_dump()
+            return DotNetSolidWorksBridge().inspect_active_document(target_pid=target_pid).model_dump()
         return SolidWorksBridge().inspect_active_document().model_dump()
 
     @mcp.tool()
@@ -444,12 +445,16 @@ def create_server() -> MCPServer:
         params: dict[str, Any] | None = None,
         rollback_on_error: bool = True,
         backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+        allow_spawn: bool = False,
     ) -> dict[str, Any]:
         """Execute a live SolidWorks COM action (Python or .NET backend) with MMGS guards & EditUndo2 rollback."""
         res = SolidWorksExecutor(backend=backend).execute(
             action=action,
             params=params,
             rollback_on_error=rollback_on_error,
+            target_pid=target_pid,
+            allow_spawn=allow_spawn,
         )
         return res.model_dump()
 
@@ -462,6 +467,7 @@ def create_server() -> MCPServer:
         density_kg_m3: float = 2700.0,
         convert_to_png: bool = True,
         backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
     ) -> dict[str, Any]:
         """Capture multi-view SolidWorks viewport images (Python or .NET backend) + mass/bounds + GetWhatsWrong."""
         res = run_capture_solidworks_visual(
@@ -472,6 +478,7 @@ def create_server() -> MCPServer:
             density_kg_m3=density_kg_m3,
             convert_to_png=convert_to_png,
             backend=backend,
+            target_pid=target_pid,
         )
         return res.model_dump()
 
@@ -498,12 +505,13 @@ def create_server() -> MCPServer:
             "and trace ripples with `plan_assembly_change`.\n"
             "2. DISCOVER LIVE ACTIONS: Call `discover_solidworks_actions(query=..., workbench=...)` to inspect exact "
             "MMGS parameter schemas and COM pitfalls before invoking live SolidWorks commands.\n"
-            "3. EXECUTE LIVE WITH AUTO-ROLLBACK: Run `execute_solidworks_action(action=..., params=..., "
-            "rollback_on_error=True)`. Coordinates in mm and angles in deg are automatically converted to m/rad, "
-            "AddToDB=True is enforced in sketches, and `GetWhatsWrong` errors automatically trigger `EditUndo2` rollback.\n"
-            "4. VISUAL LOOKBACK & SELF-CORRECTION: Call `capture_solidworks_visual` to inspect multi-view PNG/BMP "
-            "renders, mass properties, bounding box, and `GetWhatsWrong`. If geometry looks wrong or rolled back, "
-            "fix the sketch/equation/mate and re-verify.\n"
+            "3. BIND VISIBLE SOLIDWORKS & EXECUTE LIVE: Reuse the user's open SolidWorks window (`bound_pid` / "
+            "`bound_hwnd`); NEVER spawn hidden background duplicates (`allow_spawn=False`). If `multiple_windows=True`, "
+            "ask the user which window (`target_pid`) to drive. Run `execute_solidworks_action(action=..., params=..., "
+            "rollback_on_error=True)`. Coordinates in mm and angles in deg are converted to m/rad, AddToDB=True is "
+            "enforced in sketches, and `GetWhatsWrong` errors automatically trigger `EditUndo2` rollback.\n"
+            "4. VISUAL LOOKBACK & SELF-CORRECTION: Call `capture_solidworks_visual` to inspect multi-view images, "
+            "mass properties, bounding box, and `GetWhatsWrong`. If geometry looks wrong or rolled back, fix and re-verify.\n"
             "5. AUDIT BEFORE RELEASE: Confirm fits/DFM (`check_fit_and_dfm`), STEP geometry (`audit_step_file`), "
             "Screw-Theory kinematics & two-stage wrench access (`audit_kinematics_and_access`), and live SolidWorks "
             "health (`inspect_solidworks_active`)."

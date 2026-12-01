@@ -63,20 +63,17 @@ public static class Program
             object payload;
             if (ctx.Request.HttpMethod == "GET" && path == "/health")
             {
-                payload = new
-                {
-                    status = "ok",
-                    backend = "dotnet",
-                    sldworks_running = SolidWorksDriver.IsSldWorksRunning(),
-                };
+                payload = driver.GetHealth();
             }
             else if (ctx.Request.HttpMethod == "GET" && path == "/inspect")
             {
-                payload = driver.InspectActive();
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                payload = driver.InspectActive(pid);
             }
             else if (ctx.Request.HttpMethod == "GET" && path == "/inspect-mates")
             {
-                payload = driver.InspectAssemblyMates();
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                payload = driver.InspectAssemblyMates(pid);
             }
             else if (ctx.Request.HttpMethod == "POST" && path == "/execute")
             {
@@ -101,7 +98,10 @@ public static class Program
                 int w = root.TryGetProperty("width_px", out var wEl) ? wEl.GetInt32() : 1280;
                 int h = root.TryGetProperty("height_px", out var hEl) ? hEl.GetInt32() : 800;
                 double rho = root.TryGetProperty("density_kg_m3", out var rEl) ? rEl.GetDouble() : 2700.0;
-                payload = driver.CaptureVisual(outDir, views, w, h, rho);
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number
+                    ? pidEl.GetInt32()
+                    : null;
+                payload = driver.CaptureVisual(outDir, views, w, h, rho, targetPid);
             }
             else
             {

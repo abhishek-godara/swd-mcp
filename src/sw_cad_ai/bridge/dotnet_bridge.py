@@ -83,10 +83,11 @@ class DotNetSolidWorksBridge:
                 "message": f".NET SolidWorks sidecar unavailable at {self.base_url}: {exc}",
             }
 
-    def inspect_active_document(self) -> SolidWorksInspectionResult:
+    def inspect_active_document(self, target_pid: int | None = None) -> SolidWorksInspectionResult:
         """Inspect active SolidWorks document via the .NET sidecar (fail-closed)."""
         try:
-            raw = self._request_json("GET", "/inspect")
+            suffix = f"?target_pid={int(target_pid)}" if target_pid is not None else ""
+            raw = self._request_json("GET", f"/inspect{suffix}")
             return SolidWorksInspectionResult.model_validate(raw)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             return SolidWorksInspectionResult(
@@ -97,10 +98,11 @@ class DotNetSolidWorksBridge:
                 message=f".NET SolidWorks sidecar unreachable at {self.base_url}: {exc}",
             )
 
-    def inspect_assembly_mates(self) -> SolidWorksAssemblyMatesResult:
+    def inspect_assembly_mates(self, target_pid: int | None = None) -> SolidWorksAssemblyMatesResult:
         """Inspect active SolidWorks assembly components & mates via .NET sidecar (fail-closed)."""
         try:
-            raw = self._request_json("GET", "/inspect-mates")
+            suffix = f"?target_pid={int(target_pid)}" if target_pid is not None else ""
+            raw = self._request_json("GET", f"/inspect-mates{suffix}")
             return SolidWorksAssemblyMatesResult.model_validate(raw)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             return SolidWorksAssemblyMatesResult(
@@ -116,6 +118,8 @@ class DotNetSolidWorksBridge:
         params: dict[str, Any] | None = None,
         *,
         rollback_on_error: bool = True,
+        target_pid: int | None = None,
+        allow_spawn: bool = False,
     ) -> dict[str, Any]:
         """Execute a SolidWorks COM action via the .NET STA sidecar (fail-closed)."""
         try:
@@ -126,6 +130,8 @@ class DotNetSolidWorksBridge:
                     "action": action,
                     "params": params or {},
                     "rollback_on_error": rollback_on_error,
+                    "target_pid": target_pid,
+                    "allow_spawn": allow_spawn,
                 },
             )
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
@@ -134,6 +140,11 @@ class DotNetSolidWorksBridge:
                 "action": action.strip().lower(),
                 "sldworks_running": False,
                 "connected": False,
+                "bound_pid": None,
+                "bound_hwnd": None,
+                "running_pids": [],
+                "visible_sldworks_processes": [],
+                "multiple_windows": False,
                 "data": {},
                 "whats_wrong_before": None,
                 "whats_wrong_after": None,
@@ -150,6 +161,7 @@ class DotNetSolidWorksBridge:
         width_px: int = 1280,
         height_px: int = 800,
         density_kg_m3: float = 2700.0,
+        target_pid: int | None = None,
     ) -> dict[str, Any]:
         """Capture SolidWorks views via the .NET STA sidecar (fail-closed)."""
         try:
@@ -162,6 +174,7 @@ class DotNetSolidWorksBridge:
                     "width_px": int(width_px),
                     "height_px": int(height_px),
                     "density_kg_m3": float(density_kg_m3),
+                    "target_pid": target_pid,
                 },
             )
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
@@ -169,6 +182,11 @@ class DotNetSolidWorksBridge:
                 "status": "unavailable",
                 "sldworks_running": False,
                 "connected": False,
+                "bound_pid": None,
+                "bound_hwnd": None,
+                "running_pids": [],
+                "visible_sldworks_processes": [],
+                "multiple_windows": False,
                 "captured_views": [],
                 "whats_wrong_count": None,
                 "whats_wrong_items": [],
