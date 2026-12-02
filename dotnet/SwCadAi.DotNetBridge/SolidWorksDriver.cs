@@ -1062,7 +1062,8 @@ public sealed class SolidWorksDriver : IDisposable
         }
 
         List<WhatsWrongItemDto> afterItems = ReadWhatsWrong(doc.Extension);
-        var newErrors = DiffNewErrors(beforeItems, afterItems);
+        bool strictWarnings = action == "create_thread" || (req.Params is not null && GetBool(req.Params, "strict_warnings", false));
+        var newErrors = DiffNewErrors(beforeItems, afterItems, includeWarnings: strictWarnings);
         bool isReadOnly = action is "set_view" or "zoom_to_fit" or "graphics_redraw" or "list_equations" or "check_interference" or "capture_section_view" or "capture_exploded_view";
 
         if (!isReadOnly && newErrors.Count > 0)
@@ -1883,6 +1884,20 @@ public sealed class SolidWorksDriver : IDisposable
                     doc.ClearSelection2(true);
                     if (phys is null) throw new InvalidOperationException("CreateFeature(ThreadFeatureData) returned null.");
                     return new() { ["feature"] = phys.Name, ["mode"] = "physical", ["diameter_mm"] = diaMm, ["pitch_mm"] = pitchMm, ["length_mm"] = lenMm };
+                }
+
+                bool? isInternal = p.ContainsKey("is_internal") ? GetBool(p, "is_internal", false) : null;
+                object? cSelObj = ((ISelectionMgr)doc.SelectionManager).GetSelectedObject6(1, -1);
+                if (cSelObj is IEdge cEdge && cEdge.GetCurve() is ICurve cCurve && cCurve.IsCircle()
+                    && cCurve.CircleParams is double[] cp && cp.Length >= 7)
+                {
+                    double edgeDiaMm = cp[6] * 2000.0;
+                    if (isInternal == true && diaMm <= edgeDiaMm + 0.01)
+                        throw new ArgumentException($"Internal cosmetic thread major diameter ({diaMm:0.##} mm) must be larger than the tap-drill hole diameter ({edgeDiaMm:0.##} mm).");
+                    if (isInternal == false && diaMm >= edgeDiaMm - 0.01)
+                        throw new ArgumentException($"External cosmetic thread minor diameter ({diaMm:0.##} mm) must be smaller than the shaft diameter ({edgeDiaMm:0.##} mm).");
+                    if (isInternal is null && Math.Abs(diaMm - edgeDiaMm) < 0.05)
+                        throw new ArgumentException($"Cosmetic thread diameter ({diaMm:0.##} mm) cannot equal the selected edge diameter ({edgeDiaMm:0.##} mm): use major diameter > hole diameter for internal holes or minor diameter < shaft diameter for external shafts.");
                 }
 
                 IFeature? cth = fm.InsertCosmeticThread3(
@@ -2840,7 +2855,7 @@ public sealed class SolidWorksDriver : IDisposable
         return "unknown";
     }
 
-    private static List<WhatsWrongItemDto> DiffNewErrors(List<WhatsWrongItemDto> before, List<WhatsWrongItemDto> after)
+    private static List<WhatsWrongItemDto> DiffNewErrors(List<WhatsWrongItemDto> before, List<WhatsWrongItemDto> after, bool includeWarnings = false)
     {
         var counts = new Dictionary<(string, int, bool), int>();
         foreach (var item in before)
@@ -2854,7 +2869,7 @@ public sealed class SolidWorksDriver : IDisposable
         {
             var key = (item.FeatureName, item.ErrorCode, item.IsWarning);
             seen[key] = seen.GetValueOrDefault(key) + 1;
-            if (seen[key] > counts.GetValueOrDefault(key) && !item.IsWarning)
+            if (seen[key] > counts.GetValueOrDefault(key) && (includeWarnings || !item.IsWarning))
             {
                 result.Add(item);
             }
