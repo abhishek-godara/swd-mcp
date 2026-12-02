@@ -1552,6 +1552,46 @@ public sealed class SolidWorksDriver : IDisposable
                 bool ok = ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], GetDouble(p, "ray_radius_mm", 2.0) * MmToM, GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES), GetBool(p, "append", false), GetInt(p, "mark", 0), 0);
                 return new() { ["selected"] = ok };
             }
+            case "name_face_by_ray":
+            {
+                if (doc is not IPartDoc partDoc)
+                    throw new InvalidOperationException("name_face_by_ray requires an active PART document.");
+                string entityName = RequireString(p, "entity_name").Trim();
+                if (string.IsNullOrWhiteSpace(entityName))
+                    throw new ArgumentException("Parameter 'entity_name' must not be empty.");
+
+                int tw = GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES);
+                doc.ClearSelection2(true);
+                if (p.TryGetValue("face_ray", out var frEl) && frEl.ValueKind == JsonValueKind.Object)
+                {
+                    SelectByRayParam(ext, frEl, tw, append: false, mark: 0);
+                }
+                else
+                {
+                    double[] ro = GetDoubleArray3(p, "origin_mm");
+                    double[] rd = GetDoubleArray3(p, "dir");
+                    double rr = GetDouble(p, "ray_radius_mm", 2.5) * MmToM;
+                    if (!ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], rr, tw, false, 0, 0))
+                        throw new InvalidOperationException($"SelectByRay missed target entity at ({ro[0]}, {ro[1]}, {ro[2]}) mm.");
+                }
+
+                object? entObj = ((ISelectionMgr)doc.SelectionManager).GetSelectedObject6(1, -1);
+                if (entObj is null)
+                    throw new InvalidOperationException($"No entity selected by ray for '{entityName}'.");
+                bool named = partDoc.SetEntityName(entObj, entityName);
+                string verified = partDoc.GetEntityName(entObj) ?? "";
+                doc.ClearSelection2(true);
+                if (!named)
+                    throw new InvalidOperationException($"IPartDoc.SetEntityName returned false for '{entityName}'.");
+
+                return new()
+                {
+                    ["entity_name"] = entityName,
+                    ["named"] = named,
+                    ["verified_name"] = verified,
+                    ["type_wanted"] = tw,
+                };
+            }
             case "fillet":
             {
                 double rM = GetDouble(p, "radius_mm") * MmToM;
@@ -2327,47 +2367,19 @@ public sealed class SolidWorksDriver : IDisposable
             case "add_mate":
             {
                 if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("add_mate requires active ASSEMBLY.");
-                string mName = RequireString(p, "mate_type");
-                if (!MateTypeIds.TryGetValue(mName, out int mId)) throw new ArgumentException($"Unsupported mate_type '{mName}'.");
-                int align = GetInt(p, "alignment", 0);
-                double distM = GetDouble(p, "distance_mm", 0) * MmToM;
-                double minM = GetDouble(p, "min_mm", 0) * MmToM;
-                double maxM = GetDouble(p, "max_mm", 0) * MmToM;
-                double angRad = GetDouble(p, "angle_deg", 0) * Math.PI / 180.0;
-                double minAng = GetDouble(p, "min_angle_deg", 0) * Math.PI / 180.0;
-                double maxAng = GetDouble(p, "max_angle_deg", 0) * Math.PI / 180.0;
-                double gA = GetDouble(p, "gear_ratio_a", 1.0);
-                double gB = GetDouble(p, "gear_ratio_b", 1.0);
-                IMate2? mate = asm.AddMate5(mId, align, false, distM, minM, maxM, gA, gB, angRad, minAng, maxAng, false, false, 0, out int err);
-                doc.ForceRebuild3(false);
-                if (mate is null || err != (int)swAddMateError_e.swAddMateError_NoError)
-                {
-                    throw new InvalidOperationException($"AddMate5 ({mName}) failed (mate={(mate is null ? "null" : "ok")}, error_status={err}).");
-                }
+                var (mName, mId, err) = AddMateCore(asm, doc, p);
                 return new() { ["mate_added"] = mName, ["error_status"] = err };
             }
 
             case "add_mate_by_ray":
             {
                 if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("add_mate_by_ray requires active ASSEMBLY.");
-                string mName = RequireString(p, "mate_type");
-                if (!MateTypeIds.TryGetValue(mName, out int mId)) throw new ArgumentException($"Unsupported mate_type '{mName}'.");
                 double[] r1o = GetDoubleArray3(p, "ray1_origin_mm");
                 double[] r1d = GetDoubleArray3(p, "ray1_dir");
                 double[] r2o = GetDoubleArray3(p, "ray2_origin_mm");
                 double[] r2d = GetDoubleArray3(p, "ray2_dir");
                 double rayRadM = GetDouble(p, "ray_radius_mm", 1.0) * MmToM;
                 int typeWanted = GetInt(p, "type_wanted", (int)swSelectType_e.swSelFACES);
-                int align = GetInt(p, "alignment", 0);
-                bool flip = GetBool(p, "flip", false);
-                double distM = GetDouble(p, "distance_mm", 0) * MmToM;
-                double minM = GetDouble(p, "min_mm", 0) * MmToM;
-                double maxM = GetDouble(p, "max_mm", 0) * MmToM;
-                double gA = GetDouble(p, "gear_ratio_a", 1.0);
-                double gB = GetDouble(p, "gear_ratio_b", 1.0);
-                double angRad = GetDouble(p, "angle_deg", 0) * Math.PI / 180.0;
-                double minAng = GetDouble(p, "min_angle_deg", 0) * Math.PI / 180.0;
-                double maxAng = GetDouble(p, "max_angle_deg", 0) * Math.PI / 180.0;
 
                 doc.ClearSelection2(true);
                 bool hit1 = ext.SelectByRay(r1o[0] * MmToM, r1o[1] * MmToM, r1o[2] * MmToM, r1d[0], r1d[1], r1d[2], rayRadM, typeWanted, false, 1, 0);
@@ -2387,14 +2399,33 @@ public sealed class SolidWorksDriver : IDisposable
                         throw new InvalidOperationException($"SelectByRay #4 missed target face at ({r4o[0]}, {r4o[1]}, {r4o[2]}) mm.");
                 }
 
-                IMate2? mate = asm.AddMate5(mId, align, flip, distM, minM, maxM, gA, gB, angRad, minAng, maxAng, false, false, 0, out int err);
-                doc.ClearSelection2(true);
-                doc.ForceRebuild3(false);
-                if (mate is null || err != (int)swAddMateError_e.swAddMateError_NoError)
-                {
-                    throw new InvalidOperationException($"AddMate5 ({mName}) failed (mate={(mate is null ? "null" : "ok")}, error_status={err}).");
-                }
+                var (mName, mId, err) = AddMateCore(asm, doc, p, clearAfter: true);
                 return new() { ["mate_added"] = mName, ["mate_type_id"] = mId, ["error_status"] = err, ["hit1"] = hit1, ["hit2"] = hit2 };
+            }
+
+            case "add_mate_by_entity_name":
+            {
+                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("add_mate_by_entity_name requires active ASSEMBLY.");
+                string ent1 = RequireString(p, "entity1_name").Trim();
+                string? comp1 = GetString(p, "comp1_name");
+                string type1 = (GetString(p, "entity1_type") ?? "FACE").Trim().ToUpperInvariant();
+                string ent2 = RequireString(p, "entity2_name").Trim();
+                string? comp2 = GetString(p, "comp2_name");
+                string type2 = (GetString(p, "entity2_type") ?? "FACE").Trim().ToUpperInvariant();
+
+                doc.ClearSelection2(true);
+                string resolved1 = SelectNamedEntityForMate(asm, doc, ext, comp1, ent1, type1, append: false);
+                string resolved2 = SelectNamedEntityForMate(asm, doc, ext, comp2, ent2, type2, append: true);
+
+                var (mName, mId, err) = AddMateCore(asm, doc, p, clearAfter: true);
+                return new()
+                {
+                    ["mate_added"] = mName,
+                    ["mate_type_id"] = mId,
+                    ["error_status"] = err,
+                    ["entity1_resolved"] = resolved1,
+                    ["entity2_resolved"] = resolved2,
+                };
             }
 
             case "set_view":
@@ -2827,6 +2858,107 @@ public sealed class SolidWorksDriver : IDisposable
                     count++;
         }
         return count;
+    }
+
+    private static (string MateName, int MateTypeId, int ErrorStatus) AddMateCore(
+        IAssemblyDoc asm,
+        IModelDoc2 doc,
+        Dictionary<string, JsonElement> p,
+        bool clearAfter = false)
+    {
+        string mName = RequireString(p, "mate_type");
+        if (!MateTypeIds.TryGetValue(mName, out int mId)) throw new ArgumentException($"Unsupported mate_type '{mName}'.");
+        int align = GetInt(p, "alignment", 0);
+        bool flip = GetBool(p, "flip", false);
+        double distM = GetDouble(p, "distance_mm", 0) * MmToM;
+        double minM = GetDouble(p, "min_mm", 0) * MmToM;
+        double maxM = GetDouble(p, "max_mm", 0) * MmToM;
+        double gA = GetDouble(p, "gear_ratio_a", 1.0);
+        double gB = GetDouble(p, "gear_ratio_b", 1.0);
+        double angRad = GetDouble(p, "angle_deg", 0) * Math.PI / 180.0;
+        double minAng = GetDouble(p, "min_angle_deg", 0) * Math.PI / 180.0;
+        double maxAng = GetDouble(p, "max_angle_deg", 0) * Math.PI / 180.0;
+
+        IMate2? mate = asm.AddMate5(mId, align, flip, distM, minM, maxM, gA, gB, angRad, minAng, maxAng, false, false, 0, out int err);
+        if (clearAfter) doc.ClearSelection2(true);
+        doc.ForceRebuild3(false);
+        if (mate is null || err != (int)swAddMateError_e.swAddMateError_NoError)
+        {
+            throw new InvalidOperationException($"AddMate5 ({mName}) failed (mate={(mate is null ? "null" : "ok")}, error_status={err}).");
+        }
+        return (mName, mId, err);
+    }
+
+    private static string SelectNamedEntityForMate(
+        IAssemblyDoc asm,
+        IModelDoc2 asmDoc,
+        IModelDocExtension ext,
+        string? compName,
+        string entityName,
+        string entityType,
+        bool append)
+    {
+        string asmTitle = Path.GetFileNameWithoutExtension(asmDoc.GetTitle());
+        // Support "Right Plane@MicBody-1" shorthand when compName is omitted
+        if (string.IsNullOrWhiteSpace(compName) && entityName.Contains('@'))
+        {
+            var parts = entityName.Split('@', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2)
+            {
+                entityName = parts[0].Trim();
+                compName = parts[1].Trim();
+                if (parts.Length >= 3) asmTitle = parts[2].Trim();
+            }
+        }
+        if (string.IsNullOrWhiteSpace(compName))
+            throw new ArgumentException($"Component name is required for entity '{entityName}'.");
+
+        string fullId = $"{entityName}@{compName}@{asmTitle}";
+        string shortId = $"{entityName}@{compName}";
+        if (ext.SelectByID2(fullId, entityType, 0, 0, 0, append, 1, null, 0)
+            || ext.SelectByID2(shortId, entityType, 0, 0, 0, append, 1, null, 0))
+        {
+            return fullId;
+        }
+
+        // Fallback via IPartDoc.GetEntityByName + IComponent2.GetCorrespondingEntity -> IEntity.Select4(Mark=1)
+        if (asm.GetComponents(false) is Array compArr)
+        {
+            IComponent2? targetComp = null;
+            foreach (object? item in compArr)
+            {
+                if (item is IComponent2 c && (c.Name2.Equals(compName, StringComparison.OrdinalIgnoreCase)
+                    || c.Name2.EndsWith($"/{compName}", StringComparison.OrdinalIgnoreCase)))
+                {
+                    targetComp = c;
+                    break;
+                }
+            }
+            if (targetComp is not null && targetComp.GetModelDoc2() is IPartDoc part)
+            {
+                int swType = entityType switch
+                {
+                    "EDGE" => (int)swSelectType_e.swSelEDGES,
+                    "VERTEX" => (int)swSelectType_e.swSelVERTICES,
+                    _ => (int)swSelectType_e.swSelFACES,
+                };
+                object? localEnt = part.GetEntityByName(entityName, swType);
+                if (localEnt is not null)
+                {
+                    object? corrEnt = targetComp.GetCorrespondingEntity(localEnt) ?? localEnt;
+                    if (corrEnt is IEntity ent)
+                    {
+                        var selMgr = (ISelectionMgr)asmDoc.SelectionManager;
+                        SelectData selData = selMgr.CreateSelectData();
+                        selData.Mark = 1;
+                        if (ent.Select4(append, selData))
+                            return $"{entityName}@{targetComp.Name2}";
+                    }
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"Named entity '{entityName}' ({entityType}) on component '{compName}' could not be selected.");
     }
 
     private static void SelectByRayParam(IModelDocExtension ext, JsonElement rayObj, int defaultTypeWanted, bool append, int mark)

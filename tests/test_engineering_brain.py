@@ -280,3 +280,60 @@ def test_new_v085_catalog_actions_registered_and_discoverable() -> None:
     assert discover_solidworks_actions("cosmetic physical thread").matches[0].name == "create_thread"
     assert discover_solidworks_actions("section view plane").matches[0].name == "capture_section_view"
     assert discover_solidworks_actions("exploded view assembly").matches[0].name == "capture_exploded_view"
+
+
+def test_v090_named_face_mating_actions_registered_and_discoverable() -> None:
+    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
+
+    by_name = {spec.name: spec for spec in SOLIDWORKS_ACTION_CATALOG}
+    for action_name in ("name_face_by_ray", "add_mate_by_entity_name"):
+        assert action_name in by_name
+        assert by_name[action_name].workbench == "assembly_mates"
+
+    assert "entity_name" in by_name["name_face_by_ray"].params_schema
+    for key in (
+        "mate_type",
+        "comp1_name",
+        "entity1_name",
+        "entity1_type",
+        "comp2_name",
+        "entity2_name",
+        "entity2_type",
+        "alignment",
+        "distance_mm",
+        "angle_deg",
+    ):
+        assert key in by_name["add_mate_by_entity_name"].params_schema
+
+    assert discover_solidworks_actions("name face by ray SetEntityName").matches[0].name == "name_face_by_ray"
+    assert discover_solidworks_actions("add mate by entity name PivotBore").matches[0].name == "add_mate_by_entity_name"
+
+
+def test_v090_zero_prompt_dual_gate_brain_and_mentor_prompt(tmp_path: Path) -> None:
+    from sw_cad_ai.knowledge.brain_store import EngineeringBrainStore
+    from sw_cad_ai.mcp_server.server import create_server
+
+    store = EngineeringBrainStore(tmp_path / "brain_v090.duckdb")
+    result = store.consult("Build this")
+
+    assert result.solidworks_playbook["version"] == "0.9.0"
+    assert "outer_aesthetic_envelope_and_internal_core" in result.dual_gate_protocol
+    assert "mandatory_named_face_mating" in result.dual_gate_protocol
+    assert "dual_score_acceptance_gate" in result.dual_gate_protocol
+    assert "recommended_named_faces" in result.dual_gate_protocol
+
+    mcp = create_server()
+    prompt_res = asyncio.run(
+        mcp.get_prompt("senior_solidworks_mentor", {"goal": "Build this", "mode": "engineering"})
+    )
+    mentor_text = prompt_res.messages[0].content.text
+    for token in (
+        "Build this",
+        "name_face_by_ray",
+        "add_mate_by_entity_name",
+        "3.5 mm",
+        "capture_section_view",
+        "capture_exploded_view",
+    ):
+        assert token in mentor_text
+

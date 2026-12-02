@@ -53,6 +53,7 @@ class EngineeringConsultation(BaseModel):
     joint_and_dof_table: list[dict[str, Any]] = Field(default_factory=list)
     joint_classification_policy: dict[str, str] = Field(default_factory=dict)
     process_manufacturability_flags: dict[str, Any] = Field(default_factory=dict)
+    dual_gate_protocol: dict[str, Any] = Field(default_factory=dict)
     needs_web_research: bool = False
     research_reasons: list[str] = Field(default_factory=list)
     suggested_web_queries: list[str] = Field(default_factory=list)
@@ -444,21 +445,55 @@ def _joint_classification_policy() -> dict[str, str]:
     }
 
 
+def _dual_gate_protocol() -> dict[str, Any]:
+    """Dual-Gate Industrial+Mechanical rules baked into consult_engineering_brain for zero-prompt builds."""
+    return {
+        "outer_aesthetic_envelope_and_internal_core": (
+            "NEVER simplify sculpted silhouettes, arched pedestals, revolved stepped skirts, flared trim collars, "
+            "buttons/knobs, or fluted grilles into plain cylinders/boxes to pass DFM. Preserve the sculpted outer "
+            "envelope and carve styling flutes/grooves/recesses (<= 1.0 mm deep) into thicker structural walls "
+            "(e.g., 3.5 mm shell wall - 1.0 mm styling flute = 2.5 mm solid web >= 2.4 mm FDM min) so BOTH "
+            "industrial aesthetics AND DFM pass simultaneously."
+        ),
+        "mandatory_named_face_mating": (
+            "During part creation while each part is active alone, tag all functional interface faces/bores via "
+            "name_face_by_ray (e.g., PivotBore, SeatingFace, SpigotFace, CounterboreSeat). In assembly, mate "
+            "deterministically via add_mate_by_entity_name (including standard planes like 'Right Plane@MicBody-1') "
+            "instead of fragile post-insertion ray-selection retry loops."
+        ),
+        "recommended_named_faces": ["PivotBore", "SeatingFace", "SpigotFace", "CounterboreSeat", "ShoulderFace"],
+        "dual_score_acceptance_gate": {
+            "mechanical_gate": [
+                "audit_step_file returns 0 RED findings (BREP-001 watertight, ASM-INTERF-001 zero interference, ASM-FASTENER-001 real threaded hardware, DFM-WALL-001 compliant)",
+                "Actual threaded hardware (hole_wizard + create_thread) on fastened_threaded joints",
+                "True kinematic DOFs (Concentric + limit_angle/limit_distance, NO Parallel lock) on kinematic_moving joints",
+                "0 mate errors and 0 GetWhatsWrong items",
+            ],
+            "aesthetic_and_inspection_gate": [
+                "Multi-view capture_solidworks_visual comparison against reference photo silhouette & mechanical details",
+                "Internal cross-section inspection via capture_section_view",
+                "Exploded assembly separation inspection via capture_exploded_view",
+            ],
+        },
+    }
+
+
 def _seed_playbooks() -> list[tuple[str, str, list[str], dict[str, Any]]]:
     sw_playbook = {
         "playbook_id": "solidworks_design_intent_playbook",
-        "version": "0.8.5",
-        "title": "SolidWorks Design-Intent & v0.8.5 Automation Playbook",
-        "keywords": ["solidworks", "sketch", "mates", "fillet", "shell", "assembly", "design", "intent", "section", "exploded", "thread"],
+        "version": "0.9.0",
+        "title": "SolidWorks Design-Intent & v0.9.0 Dual-Gate Industrial+Mechanical Playbook",
+        "keywords": ["solidworks", "sketch", "mates", "fillet", "shell", "assembly", "design", "intent", "section", "exploded", "thread", "named", "aesthetic"],
         "joint_classification_policy": _joint_classification_policy(),
+        "dual_gate_protocol": _dual_gate_protocol(),
         "rules": [
             "1. MANDATORY UNDERSTAND-BEFORE-CAD GATE: Before sketching from any prompt or reference photo, inspect cached teardowns via consult_engineering_brain or research real-world teardowns, internal subassemblies, and governing physics online if uncached (needs_web_research=True -> cache_engineering_knowledge), and declare a Joint & DOF Table first.",
-            "2. NUANCED JOINT CLASSIFICATION: Classify every mate interface explicitly as fixed_bonded (allowed only for glued/adhered static parts like badges or rubber pads), fastened_threaded (requires actual threaded hardware, washers, and clearance/tapped holes via hole_wizard + create_thread — no fake unthreaded cylinders), or kinematic_moving (true 1-DOF revolute Concentric + limit_angle or sliding limit_distance with NO Parallel lock freezing motion).",
-            "3. DATUM-FIRST & ORIGIN SYMMETRY: Align vertical products on 'Top Plane' (extrudes +Y up), center profiles around Origin (0,0,0), and create offset RefPlanes (create_ref_plane) for mounting pads and side ports instead of sketching on brittle fillet edges.",
-            "4. 100% FULLY DEFINED SKETCHES (GetConstrainedStatus == 3): Always set sk.AddToDB = false BEFORE applying relations and driving dimensions. Use sketch_defined_circle, sketch_defined_rectangle, sketch_defined_polygon, sketch_defined_profile, or sketch_defined_link; assert constrained_status == 3 before exiting sketch.",
-            "5. STRICT FEATURE ORDER & SILENT API CALLS: Base Bosses / Revolves -> Shell hollow cavities -> Cuts, HoleWizard5 & create_thread -> Linear/Circular Patterns & Mirrors -> Silent IFeatureManager.FeatureFillet3 (never FeatureFillet2) & InsertFeatureChamfer LAST.",
+            "2. OUTER AESTHETIC ENVELOPE + INTERNAL MECHANICAL CORE: NEVER simplify sculpted silhouettes, dual-leg arches, revolved stepped skirts, flared trim collars, recessed control buttons, or fluted grilles into plain cylinders/boxes to pass DFM. Instead carve <= 1.0 mm styling flutes/grooves into thicker walls (e.g. 3.5 mm wall minus 1.0 mm flute leaves >= 2.5 mm solid web) so BOTH industrial aesthetics and DFM pass.",
+            "3. NUANCED JOINT CLASSIFICATION: Classify every mate interface explicitly as fixed_bonded (allowed only for glued/adhered static parts like badges or rubber pads), fastened_threaded (requires actual threaded hardware, washers, and clearance/tapped holes via hole_wizard + create_thread — no fake unthreaded cylinders), or kinematic_moving (true 1-DOF revolute Concentric + limit_angle or sliding limit_distance with NO Parallel lock freezing motion).",
+            "4. MANDATORY NAMED-FACE MATING: Tag every functional interface face/bore via name_face_by_ray (e.g. PivotBore, SeatingFace, SpigotFace) while building each part alone, and mate deterministically in assembly via add_mate_by_entity_name (including standard planes like 'Right Plane@MicBody-1') to prevent ray-selection retry loops.",
+            "5. DATUM-FIRST & 100% FULLY DEFINED SKETCHES (GetConstrainedStatus == 3): Align vertical parts on 'Top Plane', center around Origin (0,0,0), set sk.AddToDB = false before constraints/dims, assert constrained_status == 3, and apply HoleWizard5 & create_thread before silent FeatureFillet3 / InsertFeatureChamfer.",
             "6. PROCESS-AWARE MANUFACTURABILITY POLICY: Do NOT assume FDM 3D printing unless specified by the user; when a process (FDM, SLA, CNC, sheet_metal) IS specified, apply only that process's DFM rules (audit_step_file(..., manufacturing_process=...)), explicitly flag parts that cannot be made with that process (e.g., metal fasteners, steel ballast weights, woven wire mesh), and ALWAYS fail closed on BREP-001 non-watertight solids.",
-            "7. MANDATORY INTERNAL & EXPLODED VIEW INSPECTION: Before declaring any assembly finished, verify inspect_assembly_mates (error_mate_count == 0), inspect_active_document (whats_wrong_count == 0), export_step + audit_step_file (BREP-001 watertight & 0 interferences), capture_solidworks_visual multi-view renders, AND capture both capture_section_view (internal inspection) and capture_exploded_view (assembly separation/explosion check).",
+            "7. DUAL-SCORE ACCEPTANCE GATE: An assembly is NEVER complete until BOTH gates pass: (a) Mechanical/STEP audit with 0 RED findings, real threaded fasteners, true moving DOFs, 0 mate errors, and 0 What's Wrong; AND (b) Visual silhouette comparison against any reference image via capture_solidworks_visual plus capture_section_view and capture_exploded_view inspection.",
         ],
     }
     return [(sw_playbook["playbook_id"], sw_playbook["title"], sw_playbook["keywords"], sw_playbook)]
@@ -817,6 +852,7 @@ class EngineeringBrainStore:
             joint_and_dof_table=joint_table,
             joint_classification_policy=playbook.get("joint_classification_policy") or _joint_classification_policy(),
             process_manufacturability_flags=proc_flags,
+            dual_gate_protocol=playbook.get("dual_gate_protocol") or _dual_gate_protocol(),
             needs_web_research=needs_web,
             research_reasons=reasons,
             suggested_web_queries=queries,
