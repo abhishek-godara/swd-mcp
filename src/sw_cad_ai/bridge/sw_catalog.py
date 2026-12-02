@@ -169,6 +169,27 @@ SOLIDWORKS_ACTION_CATALOG: tuple[SolidWorksActionSpec, ...] = (
         ["Restores global swStepAP integer preference 203 in finally block."],
     ),
     _act(
+        "import_step_component",
+        "document",
+        "Load a 3rd-party STEP file cleanly via swApp.LoadFile4 and optionally save it as .SLDPRT for assembly insertion.",
+        {
+            "step_path": {"type": "string", "required": True},
+            "save_sldprt_path": {"type": "string", "required": False},
+        },
+        "N/A",
+        {
+            "action": "import_step_component",
+            "params": {
+                "step_path": "D:\\CAD\\hardware\\M5_SHCS.step",
+                "save_sldprt_path": "D:\\CAD\\hardware\\M5_SHCS.SLDPRT",
+            },
+        },
+        [
+            "Works for COTS hardware STEP models (McMaster bolts, bearings, jacks) before insert_component + add_mate_by_entity_name.",
+            "Pass save_sldprt_path to persist native .SLDPRT for fast assembly reuse; close_doc afterwards if batch importing.",
+        ],
+    ),
+    _act(
         "rebuild",
         "document",
         "Force-rebuild active model (ForceRebuild3) and inspect GetWhatsWrong items.",

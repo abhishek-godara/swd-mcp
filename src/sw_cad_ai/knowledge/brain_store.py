@@ -14,6 +14,33 @@ from pydantic import BaseModel, Field
 from sw_cad_ai.knowledge.store import default_project_root
 
 _TOKEN_RE = re.compile(r"[a-z0-9_]+")
+_SIZE_SPEC_RE = re.compile(
+    r"(\b\d+(?:\.\d+)?\s*(?:mm|cm|m|in|inch|inches|ft)\b"
+    r"|\b\d+(?:\.\d+)?\s*[xX]\s*\d+(?:\.\d+)?"
+    r"|\b(?:1:1|full[\s-]?scale|half[\s-]?scale|life[\s-]?size|desktop|tabletop|mini|compact|small|medium|large)\b"
+    r"|\bm(?:[2-9]|1[0-9])\b"
+    r"|\b(?:6205|608|6204|nema\s*\d+)\b)",
+    re.IGNORECASE,
+)
+_INTENT_SPEC_RE = re.compile(
+    r"\b(?:functional|working|movable|moving|pivoting|articulated|kinematic|mechanical|"
+    r"load[\s-]?bearing|structural|threaded|operational|display|aesthetic|decorative|"
+    r"ornamental|prop|visual|static|showpiece)\b",
+    re.IGNORECASE,
+)
+MUST_CLARIFY_INSTRUCTION = (
+    "STOP and ask the user these 2-3 clarifying questions BEFORE calling any SolidWorks CAD creation tools, "
+    "unless the user already answered them in the prompt."
+)
+NATIVE_MCP_ONLY_DIRECTIVE = (
+    "Drive SolidWorks directly through sw-cad-ai MCP tools "
+    "(execute_solidworks_action, capture_solidworks_visual, inspect_assembly_mates, audit_step_file) "
+    "- do NOT write or run standalone Python build scripts!"
+)
+WEB_RESEARCH_INSTRUCTION = (
+    "Unseen product or uncached spec (needs_web_research=True): research real-world parts, dimensions, "
+    "and physics online and cache via cache_engineering_knowledge BEFORE modeling."
+)
 BrainRecordKind = Literal[
     "anatomy",
     "anatomy_card",
@@ -27,6 +54,38 @@ BrainRecordKind = Literal[
 
 def _tokenize(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
+
+
+_ANATOMY_STOPWORDS = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "assembly",
+        "build",
+        "cad",
+        "create",
+        "design",
+        "detailed",
+        "for",
+        "in",
+        "make",
+        "model",
+        "of",
+        "on",
+        "part",
+        "parts",
+        "solidworks",
+        "the",
+        "this",
+        "to",
+        "with",
+    }
+)
+
+
+def _strip_stopwords(text: str) -> str:
+    return " ".join(tok for tok in _tokenize(text) if tok not in _ANATOMY_STOPWORDS)
 
 
 def default_brain_db_path() -> Path:
@@ -54,6 +113,10 @@ class EngineeringConsultation(BaseModel):
     joint_classification_policy: dict[str, str] = Field(default_factory=dict)
     process_manufacturability_flags: dict[str, Any] = Field(default_factory=dict)
     dual_gate_protocol: dict[str, Any] = Field(default_factory=dict)
+    must_clarify_first: bool = False
+    must_clarify_instruction: str = ""
+    native_mcp_only: str = NATIVE_MCP_ONLY_DIRECTIVE
+    web_research_instruction: str = ""
     needs_web_research: bool = False
     research_reasons: list[str] = Field(default_factory=list)
     suggested_web_queries: list[str] = Field(default_factory=list)
@@ -481,18 +544,20 @@ def _dual_gate_protocol() -> dict[str, Any]:
 def _seed_playbooks() -> list[tuple[str, str, list[str], dict[str, Any]]]:
     sw_playbook = {
         "playbook_id": "solidworks_design_intent_playbook",
-        "version": "0.9.0",
-        "title": "SolidWorks Design-Intent & v0.9.0 Dual-Gate Industrial+Mechanical Playbook",
-        "keywords": ["solidworks", "sketch", "mates", "fillet", "shell", "assembly", "design", "intent", "section", "exploded", "thread", "named", "aesthetic"],
+        "version": "0.9.5",
+        "title": "SolidWorks Design-Intent & v0.9.5 Zero-Bias Autonomous Dual-Gate Playbook",
+        "keywords": ["solidworks", "sketch", "mates", "fillet", "shell", "assembly", "design", "intent", "section", "exploded", "thread", "named", "aesthetic", "autonomy", "step"],
         "joint_classification_policy": _joint_classification_policy(),
         "dual_gate_protocol": _dual_gate_protocol(),
+        "native_mcp_only": NATIVE_MCP_ONLY_DIRECTIVE,
         "rules": [
-            "1. MANDATORY UNDERSTAND-BEFORE-CAD GATE: Before sketching from any prompt or reference photo, inspect cached teardowns via consult_engineering_brain or research real-world teardowns, internal subassemblies, and governing physics online if uncached (needs_web_research=True -> cache_engineering_knowledge), and declare a Joint & DOF Table first.",
+            "0. ZERO-BIAS CLARIFY-FIRST & NATIVE MCP GATE: When must_clarify_first=True (process or scale/size or functional-vs-display unstated), STOP and ask the user those 2-3 clarifying questions BEFORE calling any SolidWorks CAD creation tools. Always " + NATIVE_MCP_ONLY_DIRECTIVE,
+            "1. MANDATORY UNDERSTAND-BEFORE-CAD GATE: Before sketching from any prompt or reference photo, inspect cached teardowns via consult_engineering_brain or research real-world parts, dimensions, and physics online if uncached (needs_web_research=True -> cache_engineering_knowledge BEFORE modeling), and declare a Joint & DOF Table first.",
             "2. OUTER AESTHETIC ENVELOPE + INTERNAL MECHANICAL CORE: NEVER simplify sculpted silhouettes, dual-leg arches, revolved stepped skirts, flared trim collars, recessed control buttons, or fluted grilles into plain cylinders/boxes to pass DFM. Instead carve <= 1.0 mm styling flutes/grooves into thicker walls (e.g. 3.5 mm wall minus 1.0 mm flute leaves >= 2.5 mm solid web) so BOTH industrial aesthetics and DFM pass.",
-            "3. NUANCED JOINT CLASSIFICATION: Classify every mate interface explicitly as fixed_bonded (allowed only for glued/adhered static parts like badges or rubber pads), fastened_threaded (requires actual threaded hardware, washers, and clearance/tapped holes via hole_wizard + create_thread — no fake unthreaded cylinders), or kinematic_moving (true 1-DOF revolute Concentric + limit_angle or sliding limit_distance with NO Parallel lock freezing motion).",
+            "3. NUANCED JOINT CLASSIFICATION & COTS STEP IMPORT: Classify every mate interface explicitly as fixed_bonded, fastened_threaded (import real COTS hardware STEP models like McMaster bolts/bearings/jacks via import_step_component or model threaded fasteners via hole_wizard + create_thread), or kinematic_moving (true 1-DOF revolute Concentric + limit_angle or sliding limit_distance with NO Parallel lock freezing motion).",
             "4. MANDATORY NAMED-FACE MATING: Tag every functional interface face/bore via name_face_by_ray (e.g. PivotBore, SeatingFace, SpigotFace) while building each part alone, and mate deterministically in assembly via add_mate_by_entity_name (including standard planes like 'Right Plane@MicBody-1') to prevent ray-selection retry loops.",
             "5. DATUM-FIRST & 100% FULLY DEFINED SKETCHES (GetConstrainedStatus == 3): Align vertical parts on 'Top Plane', center around Origin (0,0,0), set sk.AddToDB = false before constraints/dims, assert constrained_status == 3, and apply HoleWizard5 & create_thread before silent FeatureFillet3 / InsertFeatureChamfer.",
-            "6. PROCESS-AWARE MANUFACTURABILITY POLICY: Do NOT assume FDM 3D printing unless specified by the user; when a process (FDM, SLA, CNC, sheet_metal) IS specified, apply only that process's DFM rules (audit_step_file(..., manufacturing_process=...)), explicitly flag parts that cannot be made with that process (e.g., metal fasteners, steel ballast weights, woven wire mesh), and ALWAYS fail closed on BREP-001 non-watertight solids.",
+            "6. PROCESS-AWARE MANUFACTURABILITY POLICY: Do NOT assume FDM 3D printing unless specified by the user; when a process (FDM, SLA, CNC, sheet_metal) IS specified, apply only that process's DFM rules (audit_step_file(..., manufacturing_process=...)), explicitly flag incompatible parts, and ALWAYS fail closed on BREP-001 non-watertight solids.",
             "7. DUAL-SCORE ACCEPTANCE GATE: An assembly is NEVER complete until BOTH gates pass: (a) Mechanical/STEP audit with 0 RED findings, real threaded fasteners, true moving DOFs, 0 mate errors, and 0 What's Wrong; AND (b) Visual silhouette comparison against any reference image via capture_solidworks_visual plus capture_section_view and capture_exploded_view inspection.",
         ],
     }
@@ -625,8 +690,8 @@ class EngineeringBrainStore:
         for cid, title, cat, kw_json, p_json in rows:
             kws = " ".join(json.loads(kw_json))
             payload = json.loads(p_json)
-            searchable = f"{cid} {title} {title} {cat} {kws} {kws} {payload.get('summary', '')}"
-            out.append((cid, searchable, payload))
+            raw_searchable = f"{cid} {title} {title} {cat} {kws} {kws} {payload.get('summary', '')}"
+            out.append((cid, _strip_stopwords(raw_searchable), payload))
         return out
 
     def _load_process_docs(self) -> list[tuple[str, str, dict[str, Any]]]:
@@ -674,9 +739,10 @@ class EngineeringBrainStore:
         queries: list[str] = []
         clarifying: list[str] = []
 
-        # 1. Anatomy Card Lookup (BM25 / token check so unknown products trigger web research cleanly)
+        # 1. Anatomy Card Lookup (strip generic CAD/prompt stopwords so minimal prompts never false-match)
         anatomy_docs = self._load_anatomy_docs()
-        anatomy_hits = _bm25_rank(req_text, anatomy_docs, min_score=0.35)
+        anatomy_query = _strip_stopwords(req_text)
+        anatomy_hits = _bm25_rank(anatomy_query, anatomy_docs, min_score=0.35) if anatomy_query else []
         matched_id: str | None = None
         anatomy_card: dict[str, Any] | None = None
         if anatomy_hits:
@@ -835,6 +901,33 @@ class EngineeringBrainStore:
             "non_process_parts": non_process_parts,
         }
 
+        has_process = proc_id is not None
+        has_scale = bool(_SIZE_SPEC_RE.search(req_text))
+        has_intent = bool(_INTENT_SPEC_RE.search(req_text))
+        must_clarify = not (has_process and has_scale and has_intent)
+
+        concise_questions: list[str] = []
+        if not has_process:
+            concise_questions.append(
+                "How will this part/assembly be manufactured and in what material (e.g., FDM 3D printing in PETG/PLA, SLA resin, CNC aluminum, or sheet metal)?"
+            )
+        if not has_scale:
+            concise_questions.append(
+                "What target scale or overall envelope size should I design to (e.g., full 1:1 scale or key dimensions in mm)?"
+            )
+        if not has_intent:
+            concise_questions.append(
+                "Should it be fully functional (moving joints, real hardware/fasteners, internal clearances) or primarily a visual/display model?"
+            )
+        if len(concise_questions) == 1:
+            # Ensure 2-3 concise questions when clarification is triggered (or product-specific detail)
+            for extra_q in clarifying:
+                if extra_q not in concise_questions:
+                    concise_questions.append(extra_q)
+                    if len(concise_questions) >= 2:
+                        break
+        final_clarifying = concise_questions[:3] if must_clarify else clarifying[:3]
+
         return EngineeringConsultation(
             request=req_text,
             matched_anatomy_id=matched_id,
@@ -853,10 +946,18 @@ class EngineeringBrainStore:
             joint_classification_policy=playbook.get("joint_classification_policy") or _joint_classification_policy(),
             process_manufacturability_flags=proc_flags,
             dual_gate_protocol=playbook.get("dual_gate_protocol") or _dual_gate_protocol(),
+            must_clarify_first=must_clarify,
+            must_clarify_instruction=(
+                MUST_CLARIFY_INSTRUCTION
+                if must_clarify
+                else "Process, scale, and functional/display specs provided; proceed via native sw-cad-ai MCP tools."
+            ),
+            native_mcp_only=NATIVE_MCP_ONLY_DIRECTIVE,
+            web_research_instruction=WEB_RESEARCH_INSTRUCTION if needs_web else "",
             needs_web_research=needs_web,
             research_reasons=reasons,
             suggested_web_queries=queries,
-            clarifying_questions=clarifying,
+            clarifying_questions=final_clarifying,
         )
 
     def cache_knowledge(

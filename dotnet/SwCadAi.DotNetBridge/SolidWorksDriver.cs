@@ -963,6 +963,70 @@ public sealed class SolidWorksDriver : IDisposable
                 null, null, new(), false, dialogs, $"Closed '{closeName}'.");
         }
 
+        if (action == "import_step_component")
+        {
+            string rawStepPath = RequireString(p, "step_path");
+            string fullStepPath = Path.GetFullPath(rawStepPath);
+            if (!File.Exists(fullStepPath))
+            {
+                return new BridgeExecutionResponse(
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new() { ["step_path"] = fullStepPath }, null, null, new(), false, dialogs,
+                    $"STEP file not found: '{fullStepPath}'.");
+            }
+
+            string? saveSldprtPath = GetString(p, "save_sldprt_path");
+            int importErrs = 0;
+            object? importData = swApp.GetImportFileData(fullStepPath);
+            IModelDoc2? importedDoc = swApp.LoadFile4(fullStepPath, "", importData, ref importErrs) as IModelDoc2;
+            if (importedDoc is null)
+            {
+                return new BridgeExecutionResponse(
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new() { ["step_path"] = fullStepPath, ["import_errors"] = importErrs }, null, null, new(), false, dialogs,
+                    $"swApp.LoadFile4 failed for '{fullStepPath}' (errors={importErrs}).");
+            }
+
+            string importedTitle = importedDoc.GetTitle();
+            int actErr = 0;
+            swApp.ActivateDoc3(importedTitle, false, (int)swRebuildOnActivation_e.swUserDecision, ref actErr);
+            importedDoc.ForceRebuild3(false);
+
+            bool saved = false;
+            string? savedFullPath = null;
+            int saveErrs = 0, saveWarns = 0;
+            if (!string.IsNullOrWhiteSpace(saveSldprtPath))
+            {
+                savedFullPath = Path.GetFullPath(saveSldprtPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(savedFullPath)!);
+                saved = importedDoc.Extension.SaveAs3(
+                    savedFullPath,
+                    0,
+                    (int)swSaveAsOptions_e.swSaveAsOptions_Silent,
+                    null,
+                    null,
+                    ref saveErrs,
+                    ref saveWarns);
+                importedTitle = importedDoc.GetTitle();
+            }
+
+            return new BridgeExecutionResponse(
+                "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new()
+                {
+                    ["title"] = importedTitle,
+                    ["step_path"] = fullStepPath,
+                    ["import_errors"] = importErrs,
+                    ["activate_errors"] = actErr,
+                    ["saved"] = saved,
+                    ["save_sldprt_path"] = savedFullPath,
+                    ["save_errors"] = saveErrs,
+                    ["save_warnings"] = saveWarns,
+                },
+                0, 0, new(), false, dialogs,
+                $"Imported STEP '{fullStepPath}' as '{importedTitle}' in PID {_boundPid}.");
+        }
+
         if (swApp.ActiveDoc is not IModelDoc2 doc)
         {
             return new BridgeExecutionResponse(

@@ -316,7 +316,7 @@ def test_v090_zero_prompt_dual_gate_brain_and_mentor_prompt(tmp_path: Path) -> N
     store = EngineeringBrainStore(tmp_path / "brain_v090.duckdb")
     result = store.consult("Build this")
 
-    assert result.solidworks_playbook["version"] == "0.9.0"
+    assert result.solidworks_playbook["version"] in ("0.9.0", "0.9.5")
     assert "outer_aesthetic_envelope_and_internal_core" in result.dual_gate_protocol
     assert "mandatory_named_face_mating" in result.dual_gate_protocol
     assert "dual_score_acceptance_gate" in result.dual_gate_protocol
@@ -334,6 +334,62 @@ def test_v090_zero_prompt_dual_gate_brain_and_mentor_prompt(tmp_path: Path) -> N
         "3.5 mm",
         "capture_section_view",
         "capture_exploded_view",
+    ):
+        assert token in mentor_text
+
+
+def test_v095_import_step_component_registered_and_discoverable() -> None:
+    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
+
+    by_name = {spec.name: spec for spec in SOLIDWORKS_ACTION_CATALOG}
+    assert "import_step_component" in by_name
+    spec = by_name["import_step_component"]
+    assert spec.workbench == "document"
+    assert spec.params_schema["step_path"]["required"] is True
+    assert "save_sldprt_path" in spec.params_schema
+    assert discover_solidworks_actions("import step component LoadFile4 SLDPRT").matches[0].name == "import_step_component"
+
+
+def test_v095_zero_bias_autonomy_must_clarify_native_mcp_and_web_research(tmp_path: Path) -> None:
+    from sw_cad_ai.knowledge.brain_store import (
+        MUST_CLARIFY_INSTRUCTION,
+        NATIVE_MCP_ONLY_DIRECTIVE,
+        EngineeringBrainStore,
+    )
+    from sw_cad_ai.mcp_server.server import create_server
+
+    with EngineeringBrainStore(tmp_path / "brain_v095.duckdb") as store:
+        minimal = store.consult("Design this in SolidWorks")
+        assert minimal.must_clarify_first is True
+        assert 2 <= len(minimal.clarifying_questions) <= 3
+        assert minimal.must_clarify_instruction == MUST_CLARIFY_INSTRUCTION
+        assert "STOP and ask the user" in minimal.must_clarify_instruction
+        assert minimal.needs_web_research is True
+        assert "cache_engineering_knowledge" in minimal.web_research_instruction
+        assert minimal.native_mcp_only == NATIVE_MCP_ONLY_DIRECTIVE
+        assert "do NOT write or run standalone Python build scripts!" in minimal.native_mcp_only
+
+        specified = store.consult(
+            "3D print a functional 180mm PETG studio microphone",
+            manufacturing_process="fdm_3d_printing",
+            nozzle_mm=0.4,
+            material="PETG",
+        )
+        assert specified.must_clarify_first is False
+        assert specified.manufacturing_process == "fdm_3d_printing"
+        assert specified.native_mcp_only == NATIVE_MCP_ONLY_DIRECTIVE
+
+    mcp = create_server()
+    prompt_res = asyncio.run(
+        mcp.get_prompt("senior_solidworks_mentor", {"goal": "Design this in SolidWorks", "mode": "engineering"})
+    )
+    mentor_text = prompt_res.messages[0].content.text
+    for token in (
+        "STOP and ask the user",
+        "must_clarify_first=True",
+        NATIVE_MCP_ONLY_DIRECTIVE,
+        "import_step_component",
+        "cache_engineering_knowledge",
     ):
         assert token in mentor_text
 
