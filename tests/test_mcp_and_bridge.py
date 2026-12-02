@@ -155,6 +155,8 @@ def test_mcp_server_exposes_16_tools_and_runs_end_to_end(tmp_path: Path) -> None
         "discover_solidworks_actions",
         "execute_solidworks_action",
         "capture_solidworks_visual",
+        "consult_engineering_brain",
+        "cache_engineering_knowledge",
     }
 
     # 1. clarify_design_intent

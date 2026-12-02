@@ -317,7 +317,7 @@ def test_capture_solidworks_visual_multi_view_and_mass_props(tmp_path: Path) -> 
 def test_mcp_server_exposes_16_tools_and_v050_endpoints(tmp_path: Path) -> None:
     server = create_server()
     tools = asyncio.run(server.list_tools())
-    assert len(tools) == 16
+    assert len(tools) == 18
     tool_names = {t.name for t in tools}
     assert {
         "discover_solidworks_actions",
@@ -355,3 +355,147 @@ def test_mcp_server_exposes_16_tools_and_v050_endpoints(tmp_path: Path) -> None:
     assert not vis.is_error
     vis_data = json.loads(vis.content[0].text)
     assert vis_data["status"] in {"ok", "unavailable", "blocked"}
+
+
+def test_fourbar_catalog_and_python_executor_actions() -> None:
+    link_hits = discover_solidworks_actions("defined link", limit=5)
+    assert any(m.name == "sketch_defined_link" for m in link_hits.matches)
+
+    ray_hits = discover_solidworks_actions("mate ray", limit=5)
+    assert any(m.name == "add_mate_by_ray" for m in ray_hits.matches)
+
+    close_hits = discover_solidworks_actions("close doc", limit=5)
+    assert any(m.name == "close_doc" for m in close_hits.matches)
+
+    recorded: list[tuple[str, Any]] = []
+
+    def make_seg(name: str):
+        return SimpleNamespace(
+            Select4=lambda append, data: recorded.append(("Select4", name, append)),
+            GetCenterPoint2=lambda: SimpleNamespace(
+                Select4=lambda append, data: recorded.append(("SelectPt", name, append))
+            ),
+        )
+
+    fake_sketch_mgr = SimpleNamespace(
+        AddToDB=False,
+        ActiveSketch=SimpleNamespace(GetConstrainedStatus=lambda: 3),
+        CreateCircleByRadius=lambda cx, cy, cz, r: make_seg(f"circle_{round(cx*1000)}"),
+        CreateArc=lambda *a: make_seg("arc"),
+        CreateLine=lambda *a: make_seg("line"),
+    )
+    fake_ext = SimpleNamespace(
+        GetWhatsWrong=lambda: ([], [], []),
+        SelectByID2=lambda *a: True,
+        SelectByRay=lambda *a: recorded.append(("SelectByRay", round(a[0] * 1000, 1), round(a[2] * 1000, 1), a[8])) or True,
+    )
+    fake_dim = lambda val_list: SimpleNamespace(
+        GetDimension2=lambda idx: SimpleNamespace(
+            SetSystemValue3=lambda v, cfg, _n: recorded.append(("Dim", round(v * 1000, 2)))
+        )
+    )
+    fake_doc = SimpleNamespace(
+        GetTitle=lambda: "Link1_Ground.SLDPRT",
+        SketchManager=fake_sketch_mgr,
+        Extension=fake_ext,
+        ClearSelection2=lambda _a: None,
+        SketchAddConstraints=lambda rel: recorded.append(("Rel", rel)),
+        AddDimension2=lambda x, y, z: fake_dim([]),
+        AddMate5=lambda *a: recorded.append(("AddMate5", a[0], a[1])),
+    )
+    sw_app = SimpleNamespace(
+        ActiveDoc=fake_doc,
+        GetUserPreferenceToggle=lambda _idx: True,
+        SetUserPreferenceToggle=lambda _idx, _v: None,
+        CloseDoc=lambda name: recorded.append(("CloseDoc", name)),
+    )
+    executor = SolidWorksExecutor(
+        SolidWorksBridge(process_checker=lambda: True, com_connector=lambda: sw_app)
+    )
+
+    link_res = executor.execute(
+        "sketch_defined_link", {"L_mm": 120.0, "W_mm": 16.0, "hole_dia_mm": 8.0}
+    )
+    assert link_res.status == ExecutionStatus.OK
+    assert link_res.data["constrained_status"] == 3
+    assert link_res.data["is_fully_defined"] is True
+    assert ("Dim", 120.0) in recorded
+    assert ("Dim", 16.0) in recorded
+    assert ("Dim", 8.0) in recorded
+
+    mate_res = executor.execute(
+        "add_mate_by_ray",
+        {
+            "mate_type": "concentric",
+            "ray1_pos_mm": [-60, 0, 12],
+            "ray1_dir": [0, 1, 0],
+            "ray2_pos_mm": [0, 0, 4],
+            "ray2_dir": [0, 1, 0],
+        },
+    )
+    assert mate_res.status == ExecutionStatus.OK
+    assert mate_res.data["mate_type_id"] == 1
+    assert ("AddMate5", 1, 0) in recorded
+
+    close_res = executor.execute("close_doc", {"name": "Link1_Ground.SLDPRT"})
+    assert close_res.status == ExecutionStatus.OK
+    assert ("CloseDoc", "Link1_Ground.SLDPRT") in recorded
+
+    list_hits = discover_solidworks_actions("list open docs", limit=5)
+    assert any(m.name == "list_open_docs" for m in list_hits.matches)
+    scratch_hits = discover_solidworks_actions("close all scratch docs", limit=5)
+    assert any(m.name == "close_all_scratch_docs" for m in scratch_hits.matches)
+    launch_hits = discover_solidworks_actions("launch solidworks", limit=5)
+    assert any(m.name == "launch_solidworks" for m in launch_hits.matches)
+
+    open_docs = [
+        SimpleNamespace(GetTitle=lambda: "FourBar_CrankRocker.SLDASM", GetPathName=lambda: "D:\\fourbar\\FourBar_CrankRocker.SLDASM", GetType=lambda: 2, Visible=True),
+        SimpleNamespace(GetTitle=lambda: "Part11", GetPathName=lambda: "", GetType=lambda: 1, Visible=True),
+        SimpleNamespace(GetTitle=lambda: "Link3_Coupler.SLDPRT", GetPathName=lambda: "D:\\fourbar\\Link3_Coupler.SLDPRT", GetType=lambda: 1, Visible=True),
+    ]
+    sw_app.GetDocuments = lambda: open_docs
+
+    listed = executor.execute("list_open_docs", {})
+    assert listed.status == ExecutionStatus.OK
+    assert listed.data["count"] == 3
+
+    cleaned = executor.execute("close_all_scratch_docs", {"keep_titles": ["FourBar_CrankRocker"], "unsaved_only": False})
+    assert cleaned.status == ExecutionStatus.OK
+    assert cleaned.data["closed_count"] == 2
+    assert set(cleaned.data["closed_titles"]) == {"Part11", "Link3_Coupler.SLDPRT"}
+    assert cleaned.data["kept_titles"] == ["FourBar_CrankRocker.SLDASM"]
+
+
+def test_v070_catalog_registers_all_sketch_feature_and_mate_actions() -> None:
+    expected = {
+        "sketch_defined_circle",
+        "sketch_defined_rectangle",
+        "sketch_defined_polygon",
+        "sketch_defined_profile",
+        "select_by_id",
+        "select_by_ray",
+        "fillet",
+        "chamfer",
+        "shell",
+        "revolve_boss",
+        "hole_wizard",
+        "linear_pattern",
+        "circular_pattern",
+        "mirror_feature",
+        "sweep_boss",
+        "loft_boss",
+        "create_ref_plane",
+        "create_ref_axis",
+        "add_mate",
+        "add_mate_by_ray",
+    }
+    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG
+
+    by_name = {a.name: a for a in SOLIDWORKS_ACTION_CATALOG}
+    assert expected.issubset(by_name.keys())
+    assert "draft_outward" in by_name["extrude_boss"].params_schema
+    assert "ray_origin_mm" in by_name["fillet"].params_schema
+    assert "distance_mm" in by_name["chamfer"].params_schema
+    assert "open_face_rays" in by_name["shell"].params_schema
+    assert "revolve_axis_x_mm" in by_name["sketch_defined_profile"].params_schema
+    assert "screw" in by_name["add_mate"].summary and "limit_angle" in by_name["add_mate"].summary

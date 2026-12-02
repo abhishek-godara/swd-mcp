@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0-dotnet] - 2026-12-01
+
+### Added
+- **Early-Bound C# / .NET 8 SolidWorks COM Sidecar (`dotnet/SwCadAi.DotNetBridge/`):** Built `SwCadAi.DotNetBridge` against official SolidWorks 2026 interop assemblies (`SolidWorks.Interop.sldworks.dll`, `SolidWorks.Interop.swconst.dll`) with dedicated STA thread, `IOleMessageFilter` (`StaMessageFilter.cs`), Win32 `#32770` modal dialog watchdog (`DialogWatchdog.cs`), early-bound `SolidWorksDriver.cs` (`AddToDB=True`, MMGS conversions, `IEquationMgr`, `GetWhatsWrong` + `EditUndo2` rollback), and local JSON/HTTP server on `127.0.0.1:8788` (`Program.cs`).
+- **Python <-> .NET Backend Toggle (`sw_cad_ai.bridge.dotnet_bridge`):** Added `DotNetSolidWorksBridge` and `SW_CAD_AI_BACKEND=python|dotnet` toggle across `SolidWorksExecutor`, `capture_solidworks_visual`, and `mcp_server/server.py` (`inspect_solidworks_active`, `inspect_assembly_context`, `execute_solidworks_action`, `capture_solidworks_visual`).
+- **Verification:** Added `tests/test_dotnet_bridge.py` exercising live compiled `SwCadAi.DotNetBridge.exe` and HTTP/MCP backend switching.
+
 ## [0.5.0] - 2026-12-01
 
 ### Added

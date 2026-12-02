@@ -1,5 +1,6 @@
 """MCPServer (mcp 2.x) stdio server exposing the 16 sw-cad-ai engineering tools & mentor prompt."""
 
+import os
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,15 +33,18 @@ from sw_cad_ai.auditor import (
     run_basic_intent_audit,
 )
 from sw_cad_ai.bridge import (
+    BridgeBackend,
+    DotNetSolidWorksBridge,
     SolidWorksAssemblyMatesResult,
     SolidWorksBridge,
     SolidWorksExecutor,
     WorkbenchName,
     capture_solidworks_visual as run_capture_solidworks_visual,
     discover_solidworks_actions as run_discover_solidworks_actions,
+    resolve_bridge_backend,
 )
 from sw_cad_ai.intent import ClarifierEngine, DesignIntentIR
-from sw_cad_ai.knowledge import KnowledgeStore
+from sw_cad_ai.knowledge import BrainRecordKind, EngineeringBrainStore, KnowledgeStore
 from sw_cad_ai.solvers import (
     CncDfmInput,
     CoatingSpec,
@@ -49,6 +53,19 @@ from sw_cad_ai.solvers import (
     check_cnc_dfm,
     generate_calculation_receipt,
 )
+
+
+def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
+    """Resolve MCP SolidWorks backend: explicit arg -> SW_CAD_AI_BACKEND env -> live .NET /health probe -> python."""
+    if backend is not None:
+        return resolve_bridge_backend(backend)
+    env_val = os.environ.get("SW_CAD_AI_BACKEND", "").strip()
+    if env_val:
+        return resolve_bridge_backend(env_val)
+    probe = DotNetSolidWorksBridge(timeout_sec=0.5).health()
+    if probe.get("status") == "ok":
+        return "dotnet"
+    return "python"
 
 
 def create_server() -> MCPServer:
@@ -159,12 +176,14 @@ def create_server() -> MCPServer:
         step_path: str,
         tool_diameter_mm: float = 6.0,
         min_wall_mm: float = 1.0,
+        manufacturing_process: str | None = None,
     ) -> dict[str, Any]:
-        """Run multi-engine B-Rep, interference, fastener, and DFM audit on a STEP file."""
+        """Run multi-engine B-Rep, interference, fastener, and process-aware DFM audit on a STEP file."""
         report = run_step_audit(
             step_path=step_path,
             tool_diameter_mm=tool_diameter_mm,
             min_wall_mm=min_wall_mm,
+            manufacturing_process=manufacturing_process,
         )
         return {
             "passed": report.passed,
@@ -193,10 +212,15 @@ def create_server() -> MCPServer:
         }
 
     @mcp.tool()
-    def inspect_solidworks_active() -> dict[str, Any]:
-        """Inspect active SolidWorks document via fail-closed COM bridge."""
-        result = SolidWorksBridge().inspect_active_document()
-        return result.model_dump()
+    def inspect_solidworks_active(
+        backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspect active SolidWorks document via fail-closed Python or .NET COM bridge."""
+        active_backend = _resolve_mcp_backend(backend)
+        if active_backend == "dotnet":
+            return DotNetSolidWorksBridge().inspect_active_document(target_pid=target_pid).model_dump()
+        return SolidWorksBridge().inspect_active_document().model_dump()
 
     @mcp.tool()
     def audit_kinematics_and_access(
@@ -380,6 +404,7 @@ def create_server() -> MCPServer:
         contact_tol_mm: float = 0.05,
         clearance_horizon_mm: float = 5.0,
         include_live_sw_mates: bool = False,
+        backend: BridgeBackend | None = None,
     ) -> dict[str, Any]:
         """Map a pre-made STEP assembly's solids, adjacency graph, holes, and coaxial interfaces."""
         ctx = run_inspect_assembly_context(
@@ -389,7 +414,13 @@ def create_server() -> MCPServer:
         )
         payload: dict[str, Any] = ctx.model_dump()
         if include_live_sw_mates:
-            payload["live_solidworks_mates"] = SolidWorksBridge().inspect_assembly_mates().model_dump()
+            active_backend = _resolve_mcp_backend(backend)
+            mates_res = (
+                DotNetSolidWorksBridge().inspect_assembly_mates()
+                if active_backend == "dotnet"
+                else SolidWorksBridge().inspect_assembly_mates()
+            )
+            payload["live_solidworks_mates"] = mates_res.model_dump()
         return payload
 
     @mcp.tool()
@@ -429,12 +460,18 @@ def create_server() -> MCPServer:
         action: str,
         params: dict[str, Any] | None = None,
         rollback_on_error: bool = True,
+        backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+        allow_spawn: bool = False,
     ) -> dict[str, Any]:
-        """Execute a live SolidWorks COM action with MMGS unit guards, GetWhatsWrong check, and EditUndo2 rollback."""
-        res = SolidWorksExecutor().execute(
+        """Execute a live SolidWorks COM action (Python or .NET backend) with MMGS guards & EditUndo2 rollback."""
+        active_backend = _resolve_mcp_backend(backend)
+        res = SolidWorksExecutor(backend=active_backend).execute(
             action=action,
             params=params,
             rollback_on_error=rollback_on_error,
+            target_pid=target_pid,
+            allow_spawn=allow_spawn,
         )
         return res.model_dump()
 
@@ -446,8 +483,11 @@ def create_server() -> MCPServer:
         height_px: int = 800,
         density_kg_m3: float = 2700.0,
         convert_to_png: bool = True,
+        backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
     ) -> dict[str, Any]:
-        """Capture multi-view SolidWorks viewport images (PNG/BMP) + mass/bounds + GetWhatsWrong summary."""
+        """Capture multi-view SolidWorks viewport images (Python or .NET backend) + mass/bounds + GetWhatsWrong."""
+        active_backend = _resolve_mcp_backend(backend)
         res = run_capture_solidworks_visual(
             output_dir=output_dir,
             views=tuple(views) if views else ("isometric", "front", "top", "right"),
@@ -455,14 +495,54 @@ def create_server() -> MCPServer:
             height_px=height_px,
             density_kg_m3=density_kg_m3,
             convert_to_png=convert_to_png,
+            backend=active_backend,
+            target_pid=target_pid,
         )
         return res.model_dump()
+
+    @mcp.tool()
+    def consult_engineering_brain(
+        request: str,
+        manufacturing_process: str | None = None,
+        machine_name: str | None = None,
+        nozzle_mm: float | None = None,
+        material: str | None = None,
+        db_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Consult the Engineering Brain DuckDB store for anatomy breakdown, DFM/nozzle trade-offs, SolidWorks playbook, and verified recipes."""
+        with EngineeringBrainStore(db_path=db_path) as brain:
+            res = brain.consult(
+                request=request,
+                manufacturing_process=manufacturing_process,
+                machine_name=machine_name,
+                nozzle_mm=nozzle_mm,
+                material=material,
+            )
+            return res.model_dump()
+
+    @mcp.tool()
+    def cache_engineering_knowledge(
+        kind: BrainRecordKind,
+        key: str,
+        payload: dict[str, Any],
+        source_url: str | None = None,
+        db_path: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist a web-learned printer spec, anatomy card, manufacturing profile, playbook, or verified recipe in DuckDB."""
+        with EngineeringBrainStore(db_path=db_path) as brain:
+            res = brain.cache_knowledge(
+                kind=kind,
+                key=key,
+                payload=payload,
+                source_url=source_url,
+            )
+            return res.model_dump()
 
     @mcp.prompt(
         name="senior_solidworks_mentor",
         title="Senior SolidWorks Mentor",
         description=(
-            "Guides CAD agents through Plan -> Discover -> Execute Live -> Visual Lookback -> "
+            "Guides CAD agents through Consult Brain -> Plan -> Discover -> Execute Live -> Visual Lookback -> "
             "Rollback/Fix -> Audit across single parts, multi-part mechanisms, and pre-made assemblies."
         ),
     )
@@ -473,23 +553,32 @@ def create_server() -> MCPServer:
         """Return structured Senior SolidWorks Mentor instructions for any MCP client."""
         return (
             f"You are a Senior SolidWorks Mentor operating in '{mode}' mode for: {goal}.\n"
-            "Follow this complete Plan -> Discover -> Execute Live -> Visual Lookback -> Rollback/Fix -> Audit loop:\n"
-            "1. PLAN & GROUND: Call `consult_design_guide` (with loose relatable anchors if user says 'I don't know' "
-            "and non-blocking assumed defaults if they delegate). Emit an Equation-Driven Blueprint via "
-            "`finalize_design_plan` (single part) or `plan_assembly_blueprint` (multi-part mechanism); resize "
-            "in-place with `adjust_design_equations`. For pre-made assemblies, map first via `inspect_assembly_context` "
-            "and trace ripples with `plan_assembly_change`.\n"
-            "2. DISCOVER LIVE ACTIONS: Call `discover_solidworks_actions(query=..., workbench=...)` to inspect exact "
-            "MMGS parameter schemas and COM pitfalls before invoking live SolidWorks commands.\n"
-            "3. EXECUTE LIVE WITH AUTO-ROLLBACK: Run `execute_solidworks_action(action=..., params=..., "
-            "rollback_on_error=True)`. Coordinates in mm and angles in deg are automatically converted to m/rad, "
-            "AddToDB=True is enforced in sketches, and `GetWhatsWrong` errors automatically trigger `EditUndo2` rollback.\n"
-            "4. VISUAL LOOKBACK & SELF-CORRECTION: Call `capture_solidworks_visual` to inspect multi-view PNG/BMP "
-            "renders, mass properties, bounding box, and `GetWhatsWrong`. If geometry looks wrong or rolled back, "
-            "fix the sketch/equation/mate and re-verify.\n"
-            "5. AUDIT BEFORE RELEASE: Confirm fits/DFM (`check_fit_and_dfm`), STEP geometry (`audit_step_file`), "
-            "Screw-Theory kinematics & two-stage wrench access (`audit_kinematics_and_access`), and live SolidWorks "
-            "health (`inspect_solidworks_active`)."
+            "Follow this complete Consult Brain -> Clarify/Research -> Plan -> Discover -> Execute Live -> Visual Lookback -> Audit loop:\n"
+            "0. ZERO-BIAS CLARIFY-FIRST, NATIVE MCP ONLY & WEB RESEARCH GATE: Even for a 1-line prompt like 'Build this' "
+            "or 'Design this in SolidWorks' plus a reference photo, call `consult_engineering_brain(request=..., manufacturing_process=..., ...)` FIRST.\n"
+            "   - NATIVE_MCP_ONLY: Drive SolidWorks directly through sw-cad-ai MCP tools (execute_solidworks_action, capture_solidworks_visual, inspect_assembly_mates, audit_step_file) - do NOT write or run standalone Python build scripts!\n"
+            "   - MUST_CLARIFY_FIRST: If `must_clarify_first=True` (manufacturing_process is None or scale/size or functional-vs-display are unstated), "
+            "STOP and ask the user these 2-3 clarifying questions BEFORE calling any SolidWorks CAD creation tools, unless the user already answered them in the prompt.\n"
+            "   - WEB RESEARCH GATE: If `needs_web_research=True` for any unseen product, research real-world parts, dimensions, and physics online "
+            "and cache via `cache_engineering_knowledge` BEFORE modeling, then declare a Joint & DOF Table (`fixed_bonded`, `fastened_threaded`, `kinematic_moving`).\n"
+            "1. OUTER AESTHETIC ENVELOPE + INTERNAL MECHANICAL CORE: NEVER simplify sculpted silhouettes, dual-leg arches, "
+            "revolved stepped skirts, flared trim collars, control knobs/buttons, or fluted grilles into plain cylinders/boxes "
+            "to pass DFM. Carve <= 1.0 mm styling flutes/recesses into thicker structural walls (e.g. 3.5 mm wall - 1.0 mm "
+            "flute = 2.5 mm remaining solid web) so BOTH aesthetics and DFM pass. Plan equations via `consult_design_guide` / "
+            "`plan_assembly_blueprint`, lock them with `finalize_design_plan` (refining with `adjust_design_equations`), and "
+            "for existing assemblies call `inspect_assembly_context` + `plan_assembly_change`.\n"
+            "2. DISCOVER ACTIONS, IMPORT COTS STEP & TAG NAMED FACES: Call `discover_solidworks_actions` first. "
+            "Import off-the-shelf STEP hardware (McMaster bolts, bearings, jacks) via `import_step_component` when appropriate. "
+            "While building each part alone, tag functional mating interfaces (`PivotBore`, `SeatingFace`, `SpigotFace`, `CounterboreSeat`) via "
+            "`name_face_by_ray`, enforce `GetConstrainedStatus == 3`, and mate deterministically via `add_mate_by_entity_name` "
+            "(also supporting standard planes like `'Right Plane@MicBody-1'`) instead of ray-selection retry loops.\n"
+            "3. BIND VISIBLE SOLIDWORKS & EXECUTE LIVE: Reuse the user's open SolidWorks window (`bound_pid` / `bound_hwnd`); "
+            "NEVER spawn hidden background duplicates (`allow_spawn=False`). Run `execute_solidworks_action` with `rollback_on_error=True`.\n"
+            "4. DUAL-SCORE ACCEPTANCE GATE (VISUAL + SECTION + EXPLODED + STEP): Do NOT finish until BOTH pass: "
+            "(a) Visual Gate — `capture_solidworks_visual` silhouette/detail comparison against reference image + "
+            "`capture_section_view` + `capture_exploded_view`; (b) Mechanical Gate — `audit_step_file` (pass explicit "
+            "`manufacturing_process`, 0 RED findings, `BREP-001` watertight, real threaded fasteners, true moving DOFs with NO Parallel lock), "
+            "`check_fit_and_dfm`, `audit_kinematics_and_access`, and `inspect_solidworks_active` (0 mate errors, 0 GetWhatsWrong)."
         )
 
     return mcp
