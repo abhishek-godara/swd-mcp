@@ -171,3 +171,112 @@ def test_mcp_server_exposes_engineering_brain_tools_and_mentor_prompt(tmp_path: 
     assert cons_data["matched_anatomy_id"] == "studio_microphone"
     assert cons_data["selected_nozzle_spec"]["nozzle_mm"] == 0.4
     assert any(r["title"] == "Microphone PETG 0.4mm Verified Recipe" for r in cons_data["verified_recipes"])
+
+
+def test_understand_before_cad_gate_and_nuanced_joint_classification(tmp_path: Path) -> None:
+    db_file = tmp_path / "gate_joints.duckdb"
+    with EngineeringBrainStore(db_path=db_file) as brain:
+        # Unknown mechanism -> research required gate + empty joint table
+        unknown = brain.consult("Design a harmonograph pendulum drawing machine")
+        assert unknown.needs_web_research is True
+        assert unknown.understand_before_cad_gate["gate_required"] is True
+        assert unknown.understand_before_cad_gate["status"] == "web_research_required"
+        assert "joint_and_dof_table" in unknown.understand_before_cad_gate["must_declare_before_cad"]
+        assert "capture_section_view" in unknown.understand_before_cad_gate["mandatory_signoff_views"]
+        assert "capture_exploded_view" in unknown.understand_before_cad_gate["mandatory_signoff_views"]
+
+        # Known studio_microphone -> neutral process (no FDM assumption) + classified Joint & DOF Table
+        mic = brain.consult("Create a microphone")
+        assert mic.manufacturing_process is None
+        assert mic.process_manufacturability_flags["process_specified"] is False
+        assert mic.process_manufacturability_flags["process_assumed"] is False
+        assert mic.understand_before_cad_gate["status"] == "ready_from_brain"
+        assert mic.understand_before_cad_gate["joint_table_populated"] is True
+
+        joints_by_pair = {row["joint_pair"]: row for row in mic.joint_and_dof_table}
+        assert joints_by_pair["Mic_Base <-> Bottom Rubber Pad"]["joint_class"] == "fixed_bonded"
+        assert joints_by_pair["Mic_Body <-> Front Emblem Badge"]["joint_class"] == "fixed_bonded"
+        assert joints_by_pair["Mic_StandTube <-> Mic_Base"]["joint_class"] == "fastened_threaded"
+        assert "create_thread" in joints_by_pair["Mic_StandTube <-> Mic_Base"]["required_hardware"]
+        yoke_body = joints_by_pair["Mic_Body <-> Mic_Yoke"]
+        assert yoke_body["joint_class"] == "kinematic_moving"
+        assert yoke_body["free_dofs"] == 1
+        assert "no parallel lock" in yoke_body["solidworks_mates"].lower()
+
+        rules_joined = " ".join(mic.solidworks_playbook["rules"])
+        assert "UNDERSTAND-BEFORE-CAD" in rules_joined
+        assert "fixed_bonded" in rules_joined
+        assert "fastened_threaded" in rules_joined
+        assert "kinematic_moving" in rules_joined
+        assert "capture_section_view" in rules_joined
+        assert "capture_exploded_view" in rules_joined
+
+
+def test_process_aware_dfm_filtering_and_brep_fail_closed(tmp_path: Path, monkeypatch) -> None:
+    from sw_cad_ai.auditor import Severity, audit_step_file, build_flawed_assembly_step
+
+    db_file = tmp_path / "proc_dfm.duckdb"
+    with EngineeringBrainStore(db_path=db_file) as brain:
+        fdm = brain.consult("Create a microphone", manufacturing_process="fdm_3d_printing", nozzle_mm=0.4)
+        flags = fdm.process_manufacturability_flags
+        assert flags["process_specified"] is True
+        assert flags["active_process"] == "fdm_3d_printing"
+        assert flags["skip_cnc_endmill_corner_checks"] is True
+        assert flags["brep_watertight_fail_closed"] is True
+        assert flags["recommended_audit_kwargs"]["manufacturing_process"] == "fdm_3d_printing"
+        assert flags["recommended_audit_kwargs"]["min_wall_mm"] == 1.2
+        non_proc_text = " ".join(p["reason"] for p in flags["non_process_parts"]).lower()
+        assert "wire" in non_proc_text or "mesh" in non_proc_text
+        assert "screw" in non_proc_text or "fastener" in non_proc_text
+
+    # Compare CNC default vs FDM filtering on the exact same flawed STEP fixture
+    flawed = build_flawed_assembly_step(tmp_path / "flawed.step")
+    cnc_rep = audit_step_file(flawed, tool_diameter_mm=6.0, min_wall_mm=1.0)
+    cnc_red = {f.rule_id for f in cnc_rep.findings if f.severity == Severity.RED}
+    assert "DFM-CORNER-001" in cnc_red
+
+    fdm_rep = audit_step_file(flawed, tool_diameter_mm=6.0, min_wall_mm=1.2, manufacturing_process="fdm_3d_printing")
+    fdm_red = {f.rule_id for f in fdm_rep.findings if f.severity == Severity.RED}
+    fdm_green = {f.rule_id for f in fdm_rep.findings if f.severity == Severity.GREEN}
+    assert "DFM-CORNER-001" not in fdm_red
+    assert "DFM-CORNER-130" not in fdm_red
+    assert "DFM-PROCESS-001" in fdm_green
+    assert "DFM-WALL-001" in fdm_red
+    assert fdm_rep.metadata["manufacturing_process"] == "fdm_3d_printing"
+
+    # Non-watertight BREP-001 must STILL fail closed even under FDM process
+    import sw_cad_ai.auditor.step_auditor as sa_mod
+
+    class _BadTrimesh:
+        def __init__(self, **_kwargs):
+            self.is_watertight = False
+            self.volume = 0.0
+
+    monkeypatch.setattr(sa_mod.trimesh, "Trimesh", _BadTrimesh)
+    bad_brep_rep = audit_step_file(flawed, manufacturing_process="fdm_3d_printing")
+    assert bad_brep_rep.passed is False
+    assert any(f.rule_id == "BREP-001" and f.severity == Severity.RED for f in bad_brep_rep.findings)
+
+
+def test_new_v085_catalog_actions_registered_and_discoverable() -> None:
+    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
+
+    by_name = {spec.name: spec for spec in SOLIDWORKS_ACTION_CATALOG}
+    for action_name in ("create_thread", "capture_section_view", "capture_exploded_view"):
+        assert action_name in by_name
+
+    assert by_name["create_thread"].workbench == "solid_features"
+    assert "diameter_mm" in by_name["create_thread"].params_schema
+    assert "pitch_mm" in by_name["create_thread"].params_schema
+    assert "length_mm" in by_name["create_thread"].params_schema
+
+    assert by_name["capture_section_view"].workbench == "visual_and_analysis"
+    assert "plane_name" in by_name["capture_section_view"].params_schema
+    assert "output_path" in by_name["capture_section_view"].params_schema
+
+    assert by_name["capture_exploded_view"].workbench == "visual_and_analysis"
+    assert "output_path" in by_name["capture_exploded_view"].params_schema
+
+    assert discover_solidworks_actions("cosmetic physical thread").matches[0].name == "create_thread"
+    assert discover_solidworks_actions("section view plane").matches[0].name == "capture_section_view"
+    assert discover_solidworks_actions("exploded view assembly").matches[0].name == "capture_exploded_view"

@@ -49,6 +49,10 @@ class EngineeringConsultation(BaseModel):
     cached_machine_spec: dict[str, Any] | None = None
     solidworks_playbook: dict[str, Any] = Field(default_factory=dict)
     verified_recipes: list[dict[str, Any]] = Field(default_factory=list)
+    understand_before_cad_gate: dict[str, Any] = Field(default_factory=dict)
+    joint_and_dof_table: list[dict[str, Any]] = Field(default_factory=list)
+    joint_classification_policy: dict[str, str] = Field(default_factory=dict)
+    process_manufacturability_flags: dict[str, Any] = Field(default_factory=dict)
     needs_web_research: bool = False
     research_reasons: list[str] = Field(default_factory=list)
     suggested_web_queries: list[str] = Field(default_factory=list)
@@ -127,34 +131,39 @@ def _seed_anatomy_cards() -> list[tuple[str, str, str, list[str], dict[str, Any]
                 "dimensions_mm": {"od": 130.0, "height": 20.0, "stand_bore": 18.0, "pad_recess_od": 116.0, "pad_recess_depth": 2.0},
                 "features": ["extrude_boss (H=20mm)", "extrude_cut (bottom rubber-pad recess 2mm)", "fillet (FeatureFillet3 R=3mm)", "chamfer (1mm x 45deg)"],
                 "v070_actions": ["sketch_defined_circle", "extrude_boss", "extrude_cut", "fillet", "chamfer"],
+                "process_compatibility": {
+                    "fdm_3d_printing": "Printable outer shell; steel/cast-iron internal ballast weight and elastomer rubber pad must be sourced separately (COTS/insert).",
+                },
             },
             {
                 "name": "Mic_StandTube",
                 "role": "Hollow vertical stand stem for XLR/USB cable pass-through",
                 "dimensions_mm": {"od": 18.0, "id": 10.0, "height": 160.0},
-                "features": ["extrude_boss (hollow tube H=160mm)"],
-                "v070_actions": ["sketch_defined_circle", "extrude_boss"],
+                "features": ["extrude_boss (hollow tube H=160mm)", "create_thread (M18x1.0 base/yoke mounting threads)"],
+                "v070_actions": ["sketch_defined_circle", "extrude_boss", "create_thread"],
             },
             {
                 "name": "Mic_LockCollar",
-                "role": "Slip-fit height/cable locking collar with M4 tapped set-screw hole",
+                "role": "Slip-fit height/cable locking collar with M4 tapped set-screw hole and M4 set screw",
                 "dimensions_mm": {"od": 26.0, "id": 18.2, "height": 18.0, "set_screw": "M4"},
-                "features": ["extrude_boss", "hole_wizard (M4 ISO tapped hole)"],
-                "v070_actions": ["sketch_defined_circle", "extrude_boss", "hole_wizard"],
+                "features": ["extrude_boss", "hole_wizard (M4 ISO tapped hole)", "create_thread (M4x0.7 set screw)"],
+                "v070_actions": ["sketch_defined_circle", "extrude_boss", "hole_wizard", "create_thread"],
+                "cots_hardware_required": ["M4x6 ISO metallic set screw (non-FDM-printable metal fastener)"],
             },
             {
                 "name": "Mic_Yoke",
-                "role": "Pivoted U-shaped mounting yoke with reinforced stem pad and hex thumbscrew knobs",
+                "role": "Pivoted U-shaped mounting yoke with reinforced stem pad and threaded side tension thumbscrews",
                 "dimensions_mm": {"outer_span": 80.0, "inner_clearance": 62.0, "height": 100.0, "arm_width": 26.0, "stem_bore": 18.0, "pivot_bore": 6.0, "knob_hex_flat": 14.0},
-                "features": ["sketch_defined_profile U-frame (mid_plane)", "sketch_defined_rectangle reinforcement boss", "create_ref_plane offsets", "sketch_defined_circle bores", "sketch_defined_polygon side thumbscrew knobs"],
-                "v070_actions": ["sketch_defined_profile", "sketch_defined_rectangle", "sketch_defined_polygon", "sketch_defined_circle", "create_ref_plane", "extrude_boss", "extrude_cut"],
+                "features": ["sketch_defined_profile U-frame (mid_plane)", "sketch_defined_rectangle reinforcement boss", "create_ref_plane offsets", "hole_wizard / sketch_defined_circle bores", "sketch_defined_polygon side thumbscrew knobs + create_thread (M6 pivot shaft)"],
+                "v070_actions": ["sketch_defined_profile", "sketch_defined_rectangle", "sketch_defined_polygon", "sketch_defined_circle", "create_ref_plane", "extrude_boss", "extrude_cut", "create_thread"],
+                "cots_hardware_required": ["2x M6 metal tension pivot screws + friction washers (non-FDM-printable metal hardware)"],
             },
             {
                 "name": "Mic_Body",
-                "role": "Hollow shelled microphone chassis with front mute/gain bezel, rear XLR/USB-C port cutout, and pivot bores",
+                "role": "Hollow shelled microphone chassis with front mute/gain bezel, rear XLR/USB-C port cutout, bonded front badge, and pivot bores",
                 "dimensions_mm": {"od": 54.0, "height": 130.0, "wall": 3.0, "mute_pocket": [12.0, 22.0, 1.5], "rear_port_cutout": [16.0, 9.0], "pivot_bore": 6.0},
-                "features": ["extrude_boss (mid_plane)", "shell (3.0mm top open)", "MutePlane + sketch_defined_rectangle + extrude_cut (mute bezel)", "RearPortPlane + sketch_defined_rectangle + extrude_cut (XLR/USB-C)", "BodyPivotPlane + Ø6mm pivot bores"],
-                "v070_actions": ["sketch_defined_circle", "extrude_boss", "shell", "create_ref_plane", "sketch_defined_rectangle", "extrude_cut"],
+                "features": ["extrude_boss (mid_plane)", "shell (3.0mm top open)", "MutePlane + sketch_defined_rectangle + extrude_cut (mute bezel)", "RearPortPlane + sketch_defined_rectangle + extrude_cut (XLR/USB-C)", "BodyPivotPlane + Ø6mm pivot bores + M6 create_thread"],
+                "v070_actions": ["sketch_defined_circle", "extrude_boss", "shell", "create_ref_plane", "sketch_defined_rectangle", "extrude_cut", "create_thread"],
             },
             {
                 "name": "Mic_GrilleCap",
@@ -162,15 +171,76 @@ def _seed_anatomy_cards() -> list[tuple[str, str, str, list[str], dict[str, Any]
                 "dimensions_mm": {"base_od": 54.0, "height": 45.0, "draft_deg": 12.0, "crown_fillet": 6.0, "wall": 2.5},
                 "features": ["extrude_boss (draft_deg=12)", "fillet (FeatureFillet3 R=6mm crown)", "shell (2.5mm bottom open)", "sketch_slot + circular_pattern (radial acoustic slots)"],
                 "v070_actions": ["sketch_defined_circle", "extrude_boss", "fillet", "shell", "sketch_slot", "circular_pattern"],
+                "process_compatibility": {
+                    "fdm_3d_printing": "Woven stainless-steel wire-mesh grille screen cannot be faithfully FDM-printed; replace with slotted/perforated printable shroud or source COTS formed wire mesh.",
+                },
+            },
+        ],
+        "joint_and_dof_table": [
+            {
+                "joint_pair": "Mic_Base <-> Bottom Rubber Pad",
+                "joint_class": "fixed_bonded",
+                "constrained_dofs": 6,
+                "free_dofs": 0,
+                "solidworks_mates": "Coincident (alignment=1) + Concentric inside bottom recess",
+                "required_hardware": "Adhesive-backed elastomer anti-slip pad (no threaded fasteners needed)",
+            },
+            {
+                "joint_pair": "Mic_StandTube <-> Mic_Base",
+                "joint_class": "fastened_threaded",
+                "constrained_dofs": 6,
+                "free_dofs": 0,
+                "solidworks_mates": "Concentric + Coincident (alignment=1) + threaded shoulder/nut engagement",
+                "required_hardware": "M18x1.0 threaded stem end + jam nut / washer (use create_thread)",
+            },
+            {
+                "joint_pair": "Mic_LockCollar <-> Mic_StandTube",
+                "joint_class": "kinematic_moving",
+                "constrained_dofs": 4,
+                "free_dofs": 2,
+                "solidworks_mates": "Concentric + LimitDistance (vertical travel along tube, lockable via M4 set screw)",
+                "required_hardware": "HoleWizard5 M4 tapped hole + M4x6 threaded set screw",
+            },
+            {
+                "joint_pair": "Mic_Yoke <-> Mic_StandTube",
+                "joint_class": "fastened_threaded",
+                "constrained_dofs": 6,
+                "free_dofs": 0,
+                "solidworks_mates": "Concentric + Coincident (alignment=1) + Right Plane Coincident",
+                "required_hardware": "M18 threaded yoke hub / M5 lock bolt",
+            },
+            {
+                "joint_pair": "Mic_Body <-> Mic_Yoke",
+                "joint_class": "kinematic_moving",
+                "constrained_dofs": 5,
+                "free_dofs": 1,
+                "solidworks_mates": "Pivot Concentric (Ø6) + Right Plane Coincident (centered) + Front Plane LimitAngle (-45..+45 deg, NO Parallel lock)",
+                "required_hardware": "2x M6 threaded side tension thumbscrews + nylon friction washers",
+            },
+            {
+                "joint_pair": "Mic_Body <-> Front Emblem Badge",
+                "joint_class": "fixed_bonded",
+                "constrained_dofs": 6,
+                "free_dofs": 0,
+                "solidworks_mates": "Coincident onto front pad + Right Plane Coincident + Top Plane Distance",
+                "required_hardware": "3M VHB adhesive / bonded cosmetic badge (fixed_bonded allowed)",
+            },
+            {
+                "joint_pair": "Mic_GrilleCap <-> Mic_Body",
+                "joint_class": "fastened_threaded",
+                "constrained_dofs": 6,
+                "free_dofs": 0,
+                "solidworks_mates": "Coincident rim (alignment=1) + Concentric",
+                "required_hardware": "Threaded retaining collar / M3 radial retention screws",
             },
         ],
         "mate_contracts": [
             "Mic_Base grounded fixed at (0,0,0)",
-            "Mic_StandTube <-> Mic_Base: Coincident (alignment=1) + Concentric",
-            "Mic_LockCollar <-> Mic_StandTube: Concentric + Distance offset",
-            "Mic_Yoke <-> Mic_StandTube: Coincident (alignment=1) + Concentric",
-            "Mic_Body <-> Mic_Yoke: Pivot Concentric (Ø6) + Right Plane Coincident (symmetric) + Front Plane LimitAngle (-45..+45 deg)",
-            "Mic_GrilleCap <-> Mic_Body: Coincident rim (alignment=1) + Concentric",
+            "Mic_StandTube <-> Mic_Base: fastened_threaded — Coincident (alignment=1) + Concentric + M18 thread",
+            "Mic_LockCollar <-> Mic_StandTube: kinematic_moving — Concentric + LimitDistance",
+            "Mic_Yoke <-> Mic_StandTube: fastened_threaded — Coincident (alignment=1) + Concentric",
+            "Mic_Body <-> Mic_Yoke: kinematic_moving (1-DOF revolute) — Pivot Concentric (Ø6) + Right Plane Coincident + Front Plane LimitAngle (-45..+45 deg, NO Parallel lock)",
+            "Mic_GrilleCap <-> Mic_Body: fastened_threaded — Coincident rim (alignment=1) + Concentric",
         ],
         "clarifying_questions": [
             "Which manufacturing process & material do you plan to use (e.g., FDM 3D printing in PLA/PETG, SLA resin, or CNC aluminum)?",
@@ -356,18 +426,39 @@ def _seed_manufacturing_profiles() -> list[tuple[str, str, list[str], dict[str, 
     ]
 
 
+def _joint_classification_policy() -> dict[str, str]:
+    """Canonical rules distinguishing bonded, threaded/fastened, and kinematic joints."""
+    return {
+        "fixed_bonded": (
+            "Allowed for static glued, adhered, or elastomer-bonded parts (e.g., emblem badges, "
+            "anti-slip rubber feet, potted acoustic liners). Mate with Coincident/Distance/Concentric (0 DOF)."
+        ),
+        "fastened_threaded": (
+            "Required for structural bolted, screwed, or threaded joints. Must include real threaded hardware, "
+            "clearance/tapped holes, and washers/collars (hole_wizard + create_thread + fastener solids) — never fake unthreaded pins."
+        ),
+        "kinematic_moving": (
+            "Required for pivoting, sliding, or rotating joints (e.g., yoke-to-body tilt pivot, lock collar, "
+            "rotary dial). Must preserve true DOFs via Concentric + limit_angle / limit_distance with NO Parallel lock freezing motion."
+        ),
+    }
+
+
 def _seed_playbooks() -> list[tuple[str, str, list[str], dict[str, Any]]]:
     sw_playbook = {
         "playbook_id": "solidworks_design_intent_playbook",
-        "title": "SolidWorks Design-Intent & v0.7.0-dotnet Automation Playbook",
-        "keywords": ["solidworks", "sketch", "mates", "fillet", "shell", "assembly", "design", "intent"],
+        "version": "0.8.5",
+        "title": "SolidWorks Design-Intent & v0.8.5 Automation Playbook",
+        "keywords": ["solidworks", "sketch", "mates", "fillet", "shell", "assembly", "design", "intent", "section", "exploded", "thread"],
+        "joint_classification_policy": _joint_classification_policy(),
         "rules": [
-            "1. DATUM-FIRST & ORIGIN SYMMETRY: Align vertical products on 'Top Plane' (extrudes +Y up), center profiles around Origin (0,0,0), and create offset RefPlanes (create_ref_plane) for mounting pads and side ports instead of sketching on brittle fillet edges.",
-            "2. 100% FULLY DEFINED SKETCHES (GetConstrainedStatus == 3): Always set sk.AddToDB = false BEFORE applying relations and driving dimensions. Use sketch_defined_circle, sketch_defined_rectangle, sketch_defined_polygon, sketch_defined_profile, or sketch_defined_link; assert constrained_status == 3 before exiting sketch.",
-            "3. STRICT FEATURE ORDER: Base Bosses / Revolves -> Shell hollow cavities -> Cuts & HoleWizard5 -> Linear/Circular Patterns & Mirrors -> Silent FeatureFillet3 & InsertFeatureChamfer LAST.",
-            "4. SILENT ROBUST API CALLS ONLY: Always use IFeatureManager.FeatureFillet3 (never FeatureFillet2) and IFeatureManager.InsertFeatureChamfer (never FeatureChamferType).",
-            "5. FUNCTIONAL-AXIS ASSEMBLY MATES & CLEANUP: Ground base fixed at (0,0,0), insert floating mates spaced away from collision, mate via add_mate_by_ray (Concentric + Coincident alignment=1 for opposing faces + Right/Front Plane symmetry & LimitAngle/LimitDistance), save each part and close_doc immediately, leaving only the assembly visibly open.",
-            "6. VERIFY BEFORE SIGN-OFF: Check inspect_assembly_mates (error_mate_count == 0), inspect_active_document (whats_wrong_count == 0), capture_solidworks_visual multi-view lookback, and export_step + audit_step_file + inspect_assembly_context (interfering_pairs == 0).",
+            "1. MANDATORY UNDERSTAND-BEFORE-CAD GATE: Before sketching from any prompt or reference photo, inspect cached teardowns via consult_engineering_brain or research real-world teardowns, internal subassemblies, and governing physics online if uncached (needs_web_research=True -> cache_engineering_knowledge), and declare a Joint & DOF Table first.",
+            "2. NUANCED JOINT CLASSIFICATION: Classify every mate interface explicitly as fixed_bonded (allowed only for glued/adhered static parts like badges or rubber pads), fastened_threaded (requires actual threaded hardware, washers, and clearance/tapped holes via hole_wizard + create_thread — no fake unthreaded cylinders), or kinematic_moving (true 1-DOF revolute Concentric + limit_angle or sliding limit_distance with NO Parallel lock freezing motion).",
+            "3. DATUM-FIRST & ORIGIN SYMMETRY: Align vertical products on 'Top Plane' (extrudes +Y up), center profiles around Origin (0,0,0), and create offset RefPlanes (create_ref_plane) for mounting pads and side ports instead of sketching on brittle fillet edges.",
+            "4. 100% FULLY DEFINED SKETCHES (GetConstrainedStatus == 3): Always set sk.AddToDB = false BEFORE applying relations and driving dimensions. Use sketch_defined_circle, sketch_defined_rectangle, sketch_defined_polygon, sketch_defined_profile, or sketch_defined_link; assert constrained_status == 3 before exiting sketch.",
+            "5. STRICT FEATURE ORDER & SILENT API CALLS: Base Bosses / Revolves -> Shell hollow cavities -> Cuts, HoleWizard5 & create_thread -> Linear/Circular Patterns & Mirrors -> Silent IFeatureManager.FeatureFillet3 (never FeatureFillet2) & InsertFeatureChamfer LAST.",
+            "6. PROCESS-AWARE MANUFACTURABILITY POLICY: Do NOT assume FDM 3D printing unless specified by the user; when a process (FDM, SLA, CNC, sheet_metal) IS specified, apply only that process's DFM rules (audit_step_file(..., manufacturing_process=...)), explicitly flag parts that cannot be made with that process (e.g., metal fasteners, steel ballast weights, woven wire mesh), and ALWAYS fail closed on BREP-001 non-watertight solids.",
+            "7. MANDATORY INTERNAL & EXPLODED VIEW INSPECTION: Before declaring any assembly finished, verify inspect_assembly_mates (error_mate_count == 0), inspect_active_document (whats_wrong_count == 0), export_step + audit_step_file (BREP-001 watertight & 0 interferences), capture_solidworks_visual multi-view renders, AND capture both capture_section_view (internal inspection) and capture_exploded_view (assembly separation/explosion check).",
         ],
     }
     return [(sw_playbook["playbook_id"], sw_playbook["title"], sw_playbook["keywords"], sw_playbook)]
@@ -449,7 +540,13 @@ class EngineeringBrainStore:
                 """
                 INSERT INTO anatomy_cards (card_id, title, category, keywords_json, payload_json, source_url, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(card_id) DO NOTHING
+                ON CONFLICT(card_id) DO UPDATE SET
+                    title = excluded.title,
+                    category = excluded.category,
+                    keywords_json = excluded.keywords_json,
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                WHERE anatomy_cards.source_url LIKE 'builtin://%'
                 """,
                 [cid, title, cat, json.dumps(kws), json.dumps(payload), src, now],
             )
@@ -467,7 +564,11 @@ class EngineeringBrainStore:
                 """
                 INSERT INTO solidworks_playbooks (playbook_id, title, keywords_json, payload_json, updated_at)
                 VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(playbook_id) DO NOTHING
+                ON CONFLICT(playbook_id) DO UPDATE SET
+                    title = excluded.title,
+                    keywords_json = excluded.keywords_json,
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
                 """,
                 [pb_id, title, json.dumps(kws), json.dumps(payload), now],
             )
@@ -618,6 +719,87 @@ class EngineeringBrainStore:
         recipe_hits = _bm25_rank(f"{req_text} {manufacturing_process or ''} {material or ''}", self._load_recipe_docs(), min_score=0.25)
         verified_recipes = [pl for _sc, _rid, pl in recipe_hits[:5]]
 
+        # 5. Understand-Before-CAD Gate & Joint/DOF Table
+        joint_table = list(anatomy_card.get("joint_and_dof_table", [])) if anatomy_card else []
+        understand_gate: dict[str, Any] = {
+            "gate_required": True,
+            "status": "web_research_required" if needs_web else "ready_from_brain",
+            "must_declare_before_cad": [
+                "real_world_teardown_and_internal_parts",
+                "governing_physics_and_loads",
+                "joint_and_dof_table",
+            ],
+            "mandatory_signoff_views": ["isometric", "front", "right", "top", "capture_section_view", "capture_exploded_view"],
+            "joint_table_populated": bool(joint_table),
+        }
+
+        # 6. Process-Aware Manufacturability Policy (never assume 3D printing unless specified)
+        non_process_parts: list[dict[str, str]] = []
+        recommended_min_wall: float | None = None
+        skip_cnc_corner_checks = False
+        if proc_id == "fdm_3d_printing":
+            skip_cnc_corner_checks = True
+            recommended_min_wall = float(selected_nozzle["min_wall_mm"]) if selected_nozzle else 1.2
+        elif proc_id == "sla_resin":
+            skip_cnc_corner_checks = True
+            recommended_min_wall = 0.8
+        elif proc_id == "sheet_metal":
+            skip_cnc_corner_checks = True
+            recommended_min_wall = 0.8
+        elif proc_id == "cnc_3axis":
+            recommended_min_wall = 1.0
+
+        if proc_id and anatomy_card:
+            for part in anatomy_card.get("parts", []):
+                compat = part.get("process_compatibility", {})
+                if isinstance(compat, dict) and proc_id in compat:
+                    non_process_parts.append(
+                        {
+                            "part_name": str(part.get("name", "unknown")),
+                            "reason": str(compat[proc_id]),
+                            "sourcing": "cots_or_secondary_process",
+                        }
+                    )
+                if proc_id in ("fdm_3d_printing", "sla_resin"):
+                    for hw in part.get("cots_hardware_required", []):
+                        non_process_parts.append(
+                            {
+                                "part_name": str(part.get("name", "unknown")),
+                                "reason": f"Requires COTS hardware not printable via {proc_id}: {hw}",
+                                "sourcing": "cots_metal_hardware",
+                            }
+                        )
+        elif proc_id in ("fdm_3d_printing", "sla_resin"):
+            non_process_parts.append(
+                {
+                    "part_name": "COTS_Fasteners_And_Specialty_Hardware",
+                    "reason": f"Metal screws, inserts, woven wire mesh, rubber pads, and steel ballast cannot be printed in {proc_id}; source separately.",
+                    "sourcing": "cots_or_secondary_process",
+                }
+            )
+
+        proc_flags: dict[str, Any] = {
+            "process_specified": proc_id is not None,
+            "process_assumed": False,
+            "active_process": proc_id,
+            "policy": (
+                f"Apply DFM rules strictly for '{proc_id}' and flag incompatible/COTS parts."
+                if proc_id
+                else "Process not specified — do NOT assume 3D printing; ask user or inspect material intent first."
+            ),
+            "brep_watertight_fail_closed": True,
+            "skip_cnc_endmill_corner_checks": skip_cnc_corner_checks,
+            "recommended_audit_kwargs": (
+                {
+                    "manufacturing_process": proc_id,
+                    **({"min_wall_mm": recommended_min_wall} if recommended_min_wall is not None else {}),
+                }
+                if proc_id
+                else {"manufacturing_process": None}
+            ),
+            "non_process_parts": non_process_parts,
+        }
+
         return EngineeringConsultation(
             request=req_text,
             matched_anatomy_id=matched_id,
@@ -631,6 +813,10 @@ class EngineeringBrainStore:
             cached_machine_spec=cached_machine,
             solidworks_playbook=playbook,
             verified_recipes=verified_recipes,
+            understand_before_cad_gate=understand_gate,
+            joint_and_dof_table=joint_table,
+            joint_classification_policy=playbook.get("joint_classification_policy") or _joint_classification_policy(),
+            process_manufacturability_flags=proc_flags,
             needs_web_research=needs_web,
             research_reasons=reasons,
             suggested_web_queries=queries,

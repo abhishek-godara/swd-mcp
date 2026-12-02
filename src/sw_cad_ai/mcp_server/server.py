@@ -176,12 +176,14 @@ def create_server() -> MCPServer:
         step_path: str,
         tool_diameter_mm: float = 6.0,
         min_wall_mm: float = 1.0,
+        manufacturing_process: str | None = None,
     ) -> dict[str, Any]:
-        """Run multi-engine B-Rep, interference, fastener, and DFM audit on a STEP file."""
+        """Run multi-engine B-Rep, interference, fastener, and process-aware DFM audit on a STEP file."""
         report = run_step_audit(
             step_path=step_path,
             tool_diameter_mm=tool_diameter_mm,
             min_wall_mm=min_wall_mm,
+            manufacturing_process=manufacturing_process,
         )
         return {
             "passed": report.passed,
@@ -569,11 +571,12 @@ def create_server() -> MCPServer:
             "ask the user which window (`target_pid`) to drive. Run `execute_solidworks_action(action=..., params=..., "
             "rollback_on_error=True)`. Coordinates in mm and angles in deg are converted to m/rad, AddToDB=True is "
             "enforced in sketches, and `GetWhatsWrong` errors automatically trigger `EditUndo2` rollback.\n"
-            "4. VISUAL LOOKBACK & SELF-CORRECTION: Call `capture_solidworks_visual` to inspect multi-view images, "
-            "mass properties, bounding box, and `GetWhatsWrong`. If geometry looks wrong or rolled back, fix and re-verify.\n"
-            "5. AUDIT BEFORE RELEASE: Confirm fits/DFM (`check_fit_and_dfm`), STEP geometry (`audit_step_file`), "
-            "Screw-Theory kinematics & two-stage wrench access (`audit_kinematics_and_access`), and live SolidWorks "
-            "health (`inspect_solidworks_active`)."
+            "4. VISUAL LOOKBACK, SECTION & EXPLODED CHECKS: Call `capture_solidworks_visual` for multi-view renders, "
+            "`execute_solidworks_action('capture_section_view', ...)` to inspect internal cavities/fit, and "
+            "`execute_solidworks_action('capture_exploded_view', ...)` before signing off any assembly. Fix and re-verify on errors.\n"
+            "5. PROCESS-AWARE AUDIT BEFORE RELEASE: Never assume 3D printing unless requested; pass explicit `manufacturing_process` "
+            "to `audit_step_file` (enforcing `BREP-001` watertightness), check `check_fit_and_dfm`, "
+            "`audit_kinematics_and_access`, and live SolidWorks health (`inspect_solidworks_active`)."
         )
 
     return mcp

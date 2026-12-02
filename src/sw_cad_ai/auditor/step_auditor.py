@@ -180,15 +180,48 @@ def _fastener_occupies_hole(
     return False
 
 
+_NON_MILLING_PROCESSES = {
+    "fdm_3d_printing",
+    "fdm",
+    "fff",
+    "3d_printing",
+    "3d_print",
+    "sla_resin",
+    "sla",
+    "msla",
+    "resin",
+    "sheet_metal",
+}
+
+
+def _normalize_process(manufacturing_process: str | None) -> str | None:
+    if manufacturing_process is None:
+        return None
+    norm = manufacturing_process.strip().lower().replace("-", "_").replace(" ", "_")
+    if not norm:
+        return None
+    if norm in ("fdm", "fff", "3d_printing", "3d_print"):
+        return "fdm_3d_printing"
+    if norm in ("sla", "msla", "resin"):
+        return "sla_resin"
+    if norm in ("cnc", "cnc_mill", "cnc_milling", "3axis_cnc"):
+        return "cnc_3axis"
+    return norm
+
+
 def audit_step_file(
     step_path: str | Path,
     tool_diameter_mm: float = 6.0,
     min_wall_mm: float = 1.0,
+    manufacturing_process: str | None = None,
 ) -> AuditReport:
-    """Audit a STEP file using build123d/OCCT, quiddity Rust AFR, and trimesh."""
+    """Audit a STEP file using build123d/OCCT, quiddity Rust AFR, and trimesh with process-aware DFM filtering."""
     path = Path(step_path)
     if not path.exists():
         raise FileNotFoundError(f"STEP file not found: {path}")
+
+    norm_process = _normalize_process(manufacturing_process)
+    skip_cnc_corner_dfm = norm_process in _NON_MILLING_PROCESSES
 
     findings: list[AuditFinding] = []
     imported = b3d.import_step(str(path))
@@ -374,48 +407,62 @@ def audit_step_file(
             )
         )
 
-    # 5. CNC DFM Flags: Sharp Internal Corners / 130% Corner Radius & Thin Walls
-    for pid, pocket in sharp_pockets:
+    # 5. Process-Aware DFM Flags: CNC Corner Checks (when applicable) & Wall Thickness Checks
+    if skip_cnc_corner_dfm:
         findings.append(
             AuditFinding(
-                rule_id="DFM-CORNER-001",
-                severity=Severity.RED,
-                tier="Tier-A",
-                message=(
-                    f"Product '{pid}' contains an unfilleted sharp internal pocket corner "
-                    f"({pocket.get('length', 0):.1f} x {pocket.get('width', 0):.1f} mm, R=0); "
-                    "cannot be milled with a rotating endmill."
-                ),
-                face_ref=pid,
-                remediation=f"Add internal vertical corner fillets >= {r_130:.2f} mm (130% of R_tool={r_tool:.2f} mm).",
-            )
-        )
-
-    for pid, rad in small_blends:
-        sev = Severity.RED if rad < r_tool else Severity.YELLOW
-        findings.append(
-            AuditFinding(
-                rule_id="DFM-CORNER-130",
-                severity=sev,
-                tier="Tier-A",
-                message=(
-                    f"Product '{pid}' concave corner radius R={rad:.2f} mm is below 130% "
-                    f"rule limit ({r_130:.2f} mm for Ø{tool_diameter_mm:.1f} mm cutter)."
-                ),
-                face_ref=pid,
-                remediation=f"Increase fillet radius to >= {r_130:.2f} mm or select a smaller cutter.",
-            )
-        )
-
-    if not sharp_pockets and not small_blends:
-        findings.append(
-            AuditFinding(
-                rule_id="DFM-CORNER-130",
+                rule_id="DFM-PROCESS-001",
                 severity=Severity.GREEN,
                 tier="Tier-A",
-                message=f"All internal pocket corners satisfy the 130% tool-radius rule (R >= {r_130:.2f} mm).",
+                message=(
+                    f"Skipped CNC rotating-endmill internal pocket corner checks (DFM-CORNER-001/130) "
+                    f"because manufacturing_process='{norm_process}' does not require rotating endmill clearance; "
+                    f"enforcing BREP-001 watertightness and min_wall_mm >= {min_wall_mm:.2f} mm."
+                ),
             )
         )
+    else:
+        for pid, pocket in sharp_pockets:
+            findings.append(
+                AuditFinding(
+                    rule_id="DFM-CORNER-001",
+                    severity=Severity.RED,
+                    tier="Tier-A",
+                    message=(
+                        f"Product '{pid}' contains an unfilleted sharp internal pocket corner "
+                        f"({pocket.get('length', 0):.1f} x {pocket.get('width', 0):.1f} mm, R=0); "
+                        "cannot be milled with a rotating endmill."
+                    ),
+                    face_ref=pid,
+                    remediation=f"Add internal vertical corner fillets >= {r_130:.2f} mm (130% of R_tool={r_tool:.2f} mm).",
+                )
+            )
+
+        for pid, rad in small_blends:
+            sev = Severity.RED if rad < r_tool else Severity.YELLOW
+            findings.append(
+                AuditFinding(
+                    rule_id="DFM-CORNER-130",
+                    severity=sev,
+                    tier="Tier-A",
+                    message=(
+                        f"Product '{pid}' concave corner radius R={rad:.2f} mm is below 130% "
+                        f"rule limit ({r_130:.2f} mm for Ø{tool_diameter_mm:.1f} mm cutter)."
+                    ),
+                    face_ref=pid,
+                    remediation=f"Increase fillet radius to >= {r_130:.2f} mm or select a smaller cutter.",
+                )
+            )
+
+        if not sharp_pockets and not small_blends:
+            findings.append(
+                AuditFinding(
+                    rule_id="DFM-CORNER-130",
+                    severity=Severity.GREEN,
+                    tier="Tier-A",
+                    message=f"All internal pocket corners satisfy the 130% tool-radius rule (R >= {r_130:.2f} mm).",
+                )
+            )
 
     thin_wall_hits: list[tuple[str, float]] = []
     for idx, solid in enumerate(solids):
@@ -423,6 +470,11 @@ def audit_step_file(
         gaps = _find_thin_walls_occt(solid, label, min_wall_mm=min_wall_mm)
         for gap in gaps:
             thin_wall_hits.append((label, gap))
+            wall_reason = (
+                f"insufficient perimeters/wall rigidity for '{norm_process}'."
+                if skip_cnc_corner_dfm
+                else "risks clamp deflection and milling chatter."
+            )
             findings.append(
                 AuditFinding(
                     rule_id="DFM-WALL-001",
@@ -430,7 +482,7 @@ def audit_step_file(
                     tier="Tier-B",
                     message=(
                         f"Solid '{label}' has a thin wall of {gap:.3f} mm (< {min_wall_mm:.2f} mm limit); "
-                        "risks clamp deflection and milling chatter."
+                        f"{wall_reason}"
                     ),
                     face_ref=label,
                     remediation=f"Increase wall thickness to >= {min_wall_mm:.2f} mm or add stiffening ribs.",
@@ -463,6 +515,9 @@ def audit_step_file(
         target=path.name,
         findings=findings,
         metadata={
+            "manufacturing_process": norm_process,
+            "skip_cnc_corner_dfm": skip_cnc_corner_dfm,
+            "min_wall_mm": min_wall_mm,
             "solid_count": len(solids),
             "total_interference_mm3": round(total_interference_mm3, 3),
             "coaxial_empty_hole_pairs": len(coaxial_empty_pairs),

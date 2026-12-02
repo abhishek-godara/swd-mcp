@@ -999,7 +999,7 @@ public sealed class SolidWorksDriver : IDisposable
 
         List<WhatsWrongItemDto> afterItems = ReadWhatsWrong(doc.Extension);
         var newErrors = DiffNewErrors(beforeItems, afterItems);
-        bool isReadOnly = action is "set_view" or "zoom_to_fit" or "graphics_redraw" or "list_equations" or "check_interference";
+        bool isReadOnly = action is "set_view" or "zoom_to_fit" or "graphics_redraw" or "list_equations" or "check_interference" or "capture_section_view" or "capture_exploded_view";
 
         if (!isReadOnly && newErrors.Count > 0)
         {
@@ -1732,6 +1732,75 @@ public sealed class SolidWorksDriver : IDisposable
                 if (swp is null) throw new InvalidOperationException("InsertProtrusionSwept4 returned null (verify profile Mark=1 and path Mark=4).");
                 return new() { ["feature"] = swp.Name, ["circular_profile"] = circ };
             }
+            case "create_thread":
+            {
+                double diaMm = GetDouble(p, "diameter_mm", 6.0);
+                double pitchMm = GetDouble(p, "pitch_mm", 1.0);
+                double lenMm = GetDouble(p, "length_mm", 12.0);
+                double diaM = diaMm * MmToM;
+                double pitchM = pitchMm * MmToM;
+                double lenM = lenMm * MmToM;
+                string mode = (GetString(p, "mode") ?? "cosmetic").Trim().ToLowerInvariant();
+                string sizeStr = GetString(p, "size") ?? $"M{diaMm:0.##}x{pitchMm:0.##}";
+                string calloutStr = GetString(p, "callout") ?? sizeStr;
+                int stdIdx = GetInt(p, "standard", (int)swWzdHoleStandards_e.swStandardISO);
+
+                if (p.TryGetValue("edge_ray", out var erEl) && erEl.ValueKind == JsonValueKind.Object)
+                {
+                    doc.ClearSelection2(true);
+                    SelectByRayParam(ext, erEl, (int)swSelectType_e.swSelEDGES, append: false, mark: 0);
+                }
+                else if (p.TryGetValue("ray_origin_mm", out _) && p.TryGetValue("ray_dir", out _))
+                {
+                    double[] ro = GetDoubleArray3(p, "ray_origin_mm");
+                    double[] rd = GetDoubleArray3(p, "ray_dir");
+                    double rr = GetDouble(p, "ray_radius_mm", 2.5) * MmToM;
+                    int tw = GetInt(p, "type_wanted", (int)swSelectType_e.swSelEDGES);
+                    doc.ClearSelection2(true);
+                    if (!ext.SelectByRay(ro[0] * MmToM, ro[1] * MmToM, ro[2] * MmToM, rd[0], rd[1], rd[2], rr, tw, false, 0, 0))
+                        throw new InvalidOperationException($"SelectByRay missed thread target at ({ro[0]}, {ro[1]}, {ro[2]}) mm.");
+                }
+
+                if (mode == "physical")
+                {
+                    object? selObj = ((ISelectionMgr)doc.SelectionManager).GetSelectedObject6(1, -1);
+                    if (fm.CreateDefinition((int)swFeatureNameID_e.swFmSweepThread) is not IThreadFeatureData tfd)
+                        throw new InvalidOperationException("CreateDefinition(swFmSweepThread) returned null.");
+                    if (selObj is IEdge selEdge)
+                        tfd.Edge = (Edge)selEdge;
+                    tfd.EndCondition = (int)swThreadEndCondition_e.swThreadEndCondition_Blind;
+                    tfd.BlindDepth = lenM;
+                    tfd.DiameterOverride = true;
+                    tfd.Diameter = diaM;
+                    tfd.PitchOverride = true;
+                    tfd.Pitch = pitchM;
+                    tfd.ThreadMethod = (int)swThreadMethod_e.swThreadMethod_Cut;
+                    IFeature? phys = fm.CreateFeature(tfd);
+                    doc.ClearSelection2(true);
+                    if (phys is null) throw new InvalidOperationException("CreateFeature(ThreadFeatureData) returned null.");
+                    return new() { ["feature"] = phys.Name, ["mode"] = "physical", ["diameter_mm"] = diaMm, ["pitch_mm"] = pitchMm, ["length_mm"] = lenMm };
+                }
+
+                IFeature? cth = fm.InsertCosmeticThread3(
+                    stdIdx,
+                    "Machine Threads",
+                    sizeStr,
+                    diaM,
+                    (int)swCosmeticThreadType_e.swApplyCosmeticThread_Blind,
+                    lenM,
+                    calloutStr);
+                if (cth is null)
+                {
+                    cth = fm.InsertCosmeticThread2(
+                        (short)swCosmeticThreadType_e.swApplyCosmeticThread_Blind,
+                        diaM,
+                        lenM,
+                        calloutStr);
+                }
+                doc.ClearSelection2(true);
+                if (cth is null) throw new InvalidOperationException("InsertCosmeticThread3/InsertCosmeticThread2 returned null (select cylindrical circular edge).");
+                return new() { ["feature"] = cth.Name, ["mode"] = "cosmetic", ["diameter_mm"] = diaMm, ["pitch_mm"] = pitchMm, ["length_mm"] = lenMm, ["callout"] = calloutStr };
+            }
             case "loft_boss":
             {
                 bool closed = GetBool(p, "closed", false);
@@ -2343,6 +2412,175 @@ public sealed class SolidWorksDriver : IDisposable
             case "graphics_redraw":
                 doc.GraphicsRedraw2();
                 return new() { ["redrawn"] = true };
+
+            case "capture_section_view":
+            {
+                string outPath = Path.GetFullPath(RequireString(p, "output_path"));
+                Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+                string planeName = GetString(p, "plane_name") ?? "Front Plane";
+                double offsetM = GetDouble(p, "offset_mm", 0.0) * MmToM;
+                bool reverse = GetBool(p, "reverse", false);
+                bool showCap = GetBool(p, "show_cap", true);
+                string vName = GetString(p, "view_name") ?? "isometric";
+                int wPx = GetInt(p, "width_px", 1280);
+                int hPx = GetInt(p, "height_px", 800);
+                if (!ViewIds.TryGetValue(vName, out int vid)) throw new ArgumentException($"Unknown view '{vName}'.");
+
+                doc.ClearSelection2(true);
+                if (!ext.SelectByID2(planeName, "PLANE", 0, 0, 0, false, 0, null, 0))
+                    throw new InvalidOperationException($"Section plane '{planeName}' not found.");
+                object? planeObj = ((ISelectionMgr)doc.SelectionManager).GetSelectedObject6(1, -1);
+                doc.ClearSelection2(true);
+
+                IModelViewManager mvm = doc.ModelViewManager;
+                SectionViewData sv = mvm.CreateSectionViewData();
+                sv.FirstPlane = planeObj;
+                sv.FirstOffset = offsetM;
+                sv.FirstReverseDirection = reverse;
+                sv.ShowSectionCap = showCap;
+                sv.Redraw = true;
+
+                if (!mvm.CreateSectionView(sv))
+                    throw new InvalidOperationException($"CreateSectionView failed for plane '{planeName}'.");
+                try
+                {
+                    doc.ShowNamedView2("", vid);
+                    doc.ViewZoomtofit2();
+                    doc.GraphicsRedraw2();
+                    if (!doc.SaveBMP(outPath, wPx, hPx))
+                        throw new InvalidOperationException($"SaveBMP failed for section view '{outPath}'.");
+                }
+                finally
+                {
+                    mvm.RemoveSectionView();
+                    doc.GraphicsRedraw2();
+                }
+
+                return new()
+                {
+                    ["captured"] = true,
+                    ["output_path"] = outPath,
+                    ["plane_name"] = planeName,
+                    ["offset_mm"] = offsetM / MmToM,
+                    ["view_name"] = vName,
+                    ["width_px"] = wPx,
+                    ["height_px"] = hPx,
+                };
+            }
+
+            case "capture_exploded_view":
+            {
+                if (doc is not IAssemblyDoc asm)
+                    throw new InvalidOperationException("capture_exploded_view requires active ASSEMBLY.");
+                string outPath = Path.GetFullPath(RequireString(p, "output_path"));
+                Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+                double stepMm = GetDouble(p, "explode_step_mm", 45.0);
+                double stepM = stepMm * MmToM;
+                string vName = GetString(p, "view_name") ?? "isometric";
+                int wPx = GetInt(p, "width_px", 1280);
+                int hPx = GetInt(p, "height_px", 800);
+                bool useExisting = GetBool(p, "use_existing_explode", true);
+                if (!ViewIds.TryGetValue(vName, out int vid)) throw new ArgumentException($"Unknown view '{vName}'.");
+
+                string? usedExplodeName = null;
+                var savedTransforms = new List<(IComponent2 Comp, MathTransform OrigTransform)>();
+                bool usedNative = false;
+
+                if (useExisting && asm.GetExplodedViewCount() > 0 && asm.GetExplodedViewNames() is Array names && names.Length > 0)
+                {
+                    usedExplodeName = names.GetValue(0)?.ToString();
+                    if (!string.IsNullOrWhiteSpace(usedExplodeName) && asm.ShowExploded2(true, usedExplodeName))
+                    {
+                        usedNative = true;
+                    }
+                }
+
+                try
+                {
+                    if (!usedNative)
+                    {
+                        IMathUtility? mathUtil = swApp.GetMathUtility() as IMathUtility;
+                        if (mathUtil is null) throw new InvalidOperationException("GetMathUtility returned null.");
+                        if (asm.GetComponents(true) is Array compArr)
+                        {
+                            var comps = new List<(IComponent2 Comp, MathTransform Xform, double[] Data, bool Fixed)>();
+                            foreach (object? item in compArr)
+                            {
+                                if (item is IComponent2 c && !c.IsSuppressed() && c.Transform2 is MathTransform xf && xf.ArrayData is double[] arr && arr.Length >= 16)
+                                {
+                                    comps.Add((c, xf, (double[])arr.Clone(), c.IsFixed()));
+                                    savedTransforms.Add((c, xf));
+                                }
+                            }
+
+                            if (comps.Count > 1)
+                            {
+                                var anchor = comps.FirstOrDefault(x => x.Fixed);
+                                double ax = anchor.Comp is not null ? anchor.Data[9] : comps.Average(x => x.Data[9]);
+                                double ay = anchor.Comp is not null ? anchor.Data[10] : comps.Average(x => x.Data[10]);
+                                double az = anchor.Comp is not null ? anchor.Data[11] : comps.Average(x => x.Data[11]);
+
+                                // Order non-fixed parts along +Y so stacked parts separate cleanly without overlapping
+                                int stackIdx = 0;
+                                foreach (var (comp, _xf, arr, isFixed) in comps.OrderBy(x => x.Data[10]))
+                                {
+                                    if (isFixed) continue;
+                                    stackIdx++;
+                                    double dx = arr[9] - ax;
+                                    double dy = arr[10] - ay;
+                                    double dz = arr[11] - az;
+                                    double rXz = Math.Sqrt(dx * dx + dz * dz);
+                                    double[] exploded = (double[])arr.Clone();
+                                    if (rXz > 0.005)
+                                    {
+                                        exploded[9] += (dx / rXz) * stepM;
+                                        exploded[11] += (dz / rXz) * stepM;
+                                    }
+                                    exploded[10] += dy * 0.45 + stackIdx * (stepM * 0.45);
+                                    if (mathUtil.CreateTransform(exploded) is MathTransform nx)
+                                    {
+                                        comp.Transform2 = nx;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    doc.ShowNamedView2("", vid);
+                    doc.ViewZoomtofit2();
+                    doc.GraphicsRedraw2();
+                    if (!doc.SaveBMP(outPath, wPx, hPx))
+                        throw new InvalidOperationException($"SaveBMP failed for exploded view '{outPath}'.");
+                }
+                finally
+                {
+                    if (usedNative && !string.IsNullOrWhiteSpace(usedExplodeName))
+                    {
+                        asm.ShowExploded2(false, usedExplodeName);
+                    }
+                    else
+                    {
+                        foreach (var (comp, origXf) in savedTransforms)
+                        {
+                            try { comp.Transform2 = origXf; } catch { /* ignore cleanup error */ }
+                        }
+                        doc.ForceRebuild3(false);
+                    }
+                    doc.GraphicsRedraw2();
+                }
+
+                return new()
+                {
+                    ["captured"] = true,
+                    ["output_path"] = outPath,
+                    ["mode"] = usedNative ? "native_exploded_view" : "temporary_transform_explode",
+                    ["components_restored"] = savedTransforms.Count,
+                    ["explode_step_mm"] = stepMm,
+                    ["view_name"] = vName,
+                    ["width_px"] = wPx,
+                    ["height_px"] = hPx,
+                };
+            }
 
             default:
                 throw new NotSupportedException($"Action '{action}' is not supported in .NET driver.");
