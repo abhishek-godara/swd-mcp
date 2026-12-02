@@ -1,4 +1,4 @@
-"""Smoke tests verifying the solidworks-mcp package scaffold."""
+"""Smoke tests verifying the swd-mcp package scaffold."""
 
 from sw_cad_ai import __version__, advisor, assembly, auditor, bridge, intent, knowledge, mcp_server, solvers
 from sw_cad_ai.auditor import Severity, run_basic_intent_audit
@@ -75,4 +75,4 @@ def test_bridge_and_mcp_server_scaffold() -> None:
     assert set(kernels.keys()) == {"build123d", "quiddity", "trimesh", "isofits"}
 
     server = create_server()
-    assert server.name == "solidworks-mcp"
+    assert server.name == "swd-mcp"

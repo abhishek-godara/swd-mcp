@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "solidworks-mcp"
+name = "swd-mcp"
 version = "1.0.0"
 description = "Senior Mechanical CAD AI and SolidWorks MCP neuro-symbolic engineering copilot"
 readme = "README.md"
@@ -35,7 +35,7 @@ cad = [
 ]
 
 [project.scripts]
-solidworks-mcp = "sw_cad_ai.mcp_server.server:main"
+swd-mcp = "sw_cad_ai.mcp_server.server:main"
 sw-cad-ai = "sw_cad_ai.mcp_server.server:main"
 
 [tool.setuptools.packages.find]

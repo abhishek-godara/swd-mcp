@@ -33,7 +33,7 @@ MUST_CLARIFY_INSTRUCTION = (
     "unless the user already answered them in the prompt."
 )
 NATIVE_MCP_ONLY_DIRECTIVE = (
-    "Drive SolidWorks directly through solidworks-mcp MCP tools "
+    "Drive SolidWorks directly through swd-mcp MCP tools "
     "(execute_solidworks_action, capture_solidworks_visual, inspect_assembly_mates, audit_step_file) "
     "- do NOT write or run standalone Python build scripts!"
 )
@@ -950,7 +950,7 @@ class EngineeringBrainStore:
             must_clarify_instruction=(
                 MUST_CLARIFY_INSTRUCTION
                 if must_clarify
-                else "Process, scale, and functional/display specs provided; proceed via native solidworks-mcp MCP tools."
+                else "Process, scale, and functional/display specs provided; proceed via native swd-mcp MCP tools."
             ),
             native_mcp_only=NATIVE_MCP_ONLY_DIRECTIVE,
             web_research_instruction=WEB_RESEARCH_INSTRUCTION if needs_web else "",
