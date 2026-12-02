@@ -1,4 +1,4 @@
-# Senior Mechanical CAD AI (`sw-cad-ai`)
+# SolidWorks MCP (`solidworks-mcp`)
 
 Complete, source-verified, clean-room neuro-symbolic Mechanical CAD AI & SolidWorks MCP system (`v0.5.0`) — paired with the full discovery corpus and architectural blueprints.
 
@@ -24,7 +24,7 @@ python -m venv .venv
 
 ### 3. Run the MCP Server (`stdio`)
 
-The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 16 tools and the `senior_solidworks_mentor` MCP prompt:
+The `solidworks-mcp` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 16 tools and the `senior_solidworks_mentor` MCP prompt:
 - `discover_solidworks_actions` — Searches the 54-action catalog across 8 SolidWorks workbenches for low-token parameter & pitfall discovery
 - `execute_solidworks_action` — Executes live SolidWorks COM actions with MMGS `mm->m`/`deg->rad` conversions, `AddToDB=True`, `GetWhatsWrong` checks, and automatic `EditUndo2` rollback
 - `capture_solidworks_visual` — Captures multi-view SolidWorks PNG/BMP renders (`ViewZoomtofit2` + `GraphicsRedraw2`), mass properties, bounding box, and `GetWhatsWrong` status for visual self-correction
@@ -43,7 +43,7 @@ The `sw-cad-ai` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exp
 - `audit_kinematics_and_access` — Screw-Theory Constraint Jacobian SVD diagnostics ($M = 6(N-1) - \operatorname{rank}(J_c)$, nullspace DOFs, benign redundancy vs contradictory mates) and two-stage OCCT socket/hex-key clearance sweep (`install_order` vs `final_assembly`)
 
 ```powershell
-.\.venv\Scripts\sw-cad-ai.exe
+.\.venv\Scripts\solidworks-mcp.exe
 ```
 
 ### 4. Optional `.NET 8` Early-Bound COM Sidecar (`dotnet/solidworks-bridge` branch)
@@ -59,7 +59,7 @@ Then switch any tool or session to the `.NET` backend via `SW_CAD_AI_BACKEND=dot
 
 ```powershell
 $env:SW_CAD_AI_BACKEND = "dotnet"
-.\.venv\Scripts\sw-cad-ai.exe
+.\.venv\Scripts\solidworks-mcp.exe
 ```
 
 ### 5. Sample Demo Artifacts (`./samples/`)

@@ -1,4 +1,4 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 16 sw-cad-ai engineering tools & mentor prompt."""
+"""MCPServer (mcp 2.x) stdio server exposing the 18 solidworks-mcp engineering tools & mentor prompt."""
 
 import os
 from pathlib import Path
@@ -69,8 +69,8 @@ def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
 
 
 def create_server() -> MCPServer:
-    """Create and configure the sw-cad-ai MCPServer with 16 tools and mentor prompt."""
-    mcp = MCPServer("sw-cad-ai")
+    """Create and configure the solidworks-mcp MCPServer with 18 tools and mentor prompt."""
+    mcp = MCPServer("solidworks-mcp")
 
     @mcp.tool()
     def clarify_design_intent(
@@ -556,7 +556,7 @@ def create_server() -> MCPServer:
             "Follow this complete Consult Brain -> Clarify/Research -> Plan -> Discover -> Execute Live -> Visual Lookback -> Audit loop:\n"
             "0. ZERO-BIAS CLARIFY-FIRST, NATIVE MCP ONLY & WEB RESEARCH GATE: Even for a 1-line prompt like 'Build this' "
             "or 'Design this in SolidWorks' plus a reference photo, call `consult_engineering_brain(request=..., manufacturing_process=..., ...)` FIRST.\n"
-            "   - NATIVE_MCP_ONLY: Drive SolidWorks directly through sw-cad-ai MCP tools (execute_solidworks_action, capture_solidworks_visual, inspect_assembly_mates, audit_step_file) - do NOT write or run standalone Python build scripts!\n"
+            "   - NATIVE_MCP_ONLY: Drive SolidWorks directly through solidworks-mcp MCP tools (execute_solidworks_action, capture_solidworks_visual, inspect_assembly_mates, audit_step_file) - do NOT write or run standalone Python build scripts!\n"
             "   - MUST_CLARIFY_FIRST: If `must_clarify_first=True` (manufacturing_process is None or scale/size or functional-vs-display are unstated), "
             "STOP and ask the user these 2-3 clarifying questions BEFORE calling any SolidWorks CAD creation tools, unless the user already answered them in the prompt.\n"
             "   - WEB RESEARCH GATE: If `needs_web_research=True` for any unseen product, research real-world parts, dimensions, and physics online "
@@ -585,7 +585,7 @@ def create_server() -> MCPServer:
 
 
 def main() -> None:
-    """Run the sw-cad-ai MCP server over stdio."""
+    """Run the solidworks-mcp MCP server over stdio."""
     server = create_server()
     server.run()
 
