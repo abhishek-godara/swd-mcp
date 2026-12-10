@@ -39,6 +39,29 @@ public sealed record BridgeExecutionResponse(
     [property: JsonPropertyName("dialogs_detected")] IReadOnlyList<DialogEvent> DialogsDetected,
     [property: JsonPropertyName("message")] string Message);
 
+public sealed record BridgeBatchActionItem(
+    [property: JsonPropertyName("action")] string Action,
+    [property: JsonPropertyName("params")] Dictionary<string, JsonElement>? Params = null);
+
+public sealed record BridgeBatchExecutionRequest(
+    [property: JsonPropertyName("actions")] List<BridgeBatchActionItem> Actions,
+    [property: JsonPropertyName("stop_on_error")] bool StopOnError = true,
+    [property: JsonPropertyName("rollback_on_error")] bool RollbackOnError = true,
+    [property: JsonPropertyName("target_pid")] int? TargetPid = null);
+
+public sealed record BridgeBatchExecutionResponse(
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("total_steps")] int TotalSteps,
+    [property: JsonPropertyName("executed_steps")] int ExecutedSteps,
+    [property: JsonPropertyName("succeeded_steps")] int SucceededSteps,
+    [property: JsonPropertyName("failed_step_index")] int? FailedStepIndex,
+    [property: JsonPropertyName("stop_on_error")] bool StopOnError,
+    [property: JsonPropertyName("rollback_on_error")] bool RollbackOnError,
+    [property: JsonPropertyName("results")] List<BridgeExecutionResponse> Results,
+    [property: JsonPropertyName("whats_wrong_count")] int? WhatsWrongCount,
+    [property: JsonPropertyName("whats_wrong_items")] List<WhatsWrongItemDto> WhatsWrongItems,
+    [property: JsonPropertyName("message")] string Message);
+
 /// <summary>
 /// Early-bound SolidWorks COM driver on a persistent STA thread with ROT attachment,
 /// explicit PID/HWND binding, and zero silent zombie process spawning.
@@ -100,6 +123,9 @@ public sealed class SolidWorksDriver : IDisposable
 
     public BridgeExecutionResponse Execute(BridgeExecutionRequest req)
         => _staQueue.Invoke(() => ExecuteOnSta(req));
+
+    public BridgeBatchExecutionResponse ExecuteBatch(BridgeBatchExecutionRequest req)
+        => _staQueue.Invoke(() => ExecuteBatchOnSta(req));
 
     public Dictionary<string, object?> InspectActive(int? targetPid = null)
         => _staQueue.Invoke(() => InspectActiveOnSta(targetPid));
@@ -687,11 +713,19 @@ public sealed class SolidWorksDriver : IDisposable
                 {
                     if (item is IComponent2 c)
                     {
+                        var (mat16, posMm, rot3x3) = ExtractTransformInfo(c);
+                        string solvingMode = c.Solving == (int)swComponentSolvingOption_e.swComponentFlexibleSolving
+                            ? "flexible"
+                            : "rigid";
                         comps.Add(new()
                         {
                             ["name"] = c.Name2,
                             ["suppressed"] = c.IsSuppressed(),
                             ["fixed"] = c.IsFixed(),
+                            ["solving"] = solvingMode,
+                            ["transform_matrix"] = mat16,
+                            ["position_mm"] = posMm,
+                            ["rotation_matrix"] = rot3x3,
                         });
                     }
                 }
@@ -1064,7 +1098,7 @@ public sealed class SolidWorksDriver : IDisposable
         List<WhatsWrongItemDto> afterItems = ReadWhatsWrong(doc.Extension);
         bool strictWarnings = action == "create_thread" || (req.Params is not null && GetBool(req.Params, "strict_warnings", false));
         var newErrors = DiffNewErrors(beforeItems, afterItems, includeWarnings: strictWarnings);
-        bool isReadOnly = action is "set_view" or "zoom_to_fit" or "graphics_redraw" or "list_equations" or "check_interference" or "capture_section_view" or "capture_exploded_view";
+        bool isReadOnly = action is "set_view" or "zoom_to_fit" or "graphics_redraw" or "list_equations" or "list_dimensions" or "inspect_assembly_transforms" or "check_interference" or "capture_section_view" or "capture_exploded_view";
 
         if (!isReadOnly && newErrors.Count > 0)
         {
@@ -2364,12 +2398,49 @@ public sealed class SolidWorksDriver : IDisposable
             }
 
             case "insert_component":
+            case "add_component":
             {
-                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("insert_component requires active ASSEMBLY.");
+                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException($"{action} requires active ASSEMBLY.");
                 string cpath = Path.GetFullPath(RequireString(p, "component_path"));
-                double xm = GetDouble(p, "x_mm", 0) * MmToM;
-                double ym = GetDouble(p, "y_mm", 0) * MmToM;
-                double zm = GetDouble(p, "z_mm", 0) * MmToM;
+                double[]? xformData = null;
+                double xm, ym, zm;
+                if (p.TryGetValue("transform_matrix", out var tmEl) && tmEl.ValueKind == JsonValueKind.Array)
+                {
+                    if (tmEl.GetArrayLength() < 16)
+                        throw new ArgumentException("Parameter 'transform_matrix' must be a 16-element float array.");
+                    xformData = new double[16];
+                    for (int i = 0; i < 16; i++) xformData[i] = tmEl[i].GetDouble();
+                    xm = p.ContainsKey("x_mm") ? GetDouble(p, "x_mm") * MmToM : xformData[9];
+                    ym = p.ContainsKey("y_mm") ? GetDouble(p, "y_mm") * MmToM : xformData[10];
+                    zm = p.ContainsKey("z_mm") ? GetDouble(p, "z_mm") * MmToM : xformData[11];
+                    xformData[9] = xm;
+                    xformData[10] = ym;
+                    xformData[11] = zm;
+                }
+                else
+                {
+                    xm = GetDouble(p, "x_mm", 0) * MmToM;
+                    ym = GetDouble(p, "y_mm", 0) * MmToM;
+                    zm = GetDouble(p, "z_mm", 0) * MmToM;
+                    if (p.ContainsKey("rotation_deg"))
+                    {
+                        double[] rotDeg = GetDoubleArray3(p, "rotation_deg");
+                        xformData = BuildTransformArrayFromEulerDeg(rotDeg[0], rotDeg[1], rotDeg[2], xm, ym, zm);
+                    }
+                    else
+                    {
+                        xformData = new double[]
+                        {
+                            1.0, 0.0, 0.0,
+                            0.0, 1.0, 0.0,
+                            0.0, 0.0, 1.0,
+                            xm, ym, zm,
+                            1.0,
+                            0.0, 0.0, 0.0
+                        };
+                    }
+                }
+
                 int ctype = cpath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)
                     ? (int)swDocumentTypes_e.swDocASSEMBLY
                     : (int)swDocumentTypes_e.swDocPART;
@@ -2380,29 +2451,23 @@ public sealed class SolidWorksDriver : IDisposable
                 swApp.ActivateDoc3(doc.GetTitle(), false, (int)swRebuildOnActivation_e.swDontRebuildActiveDoc, ref actErr);
                 IComponent2? comp = asm.AddComponent5(cpath, (int)swAddComponentConfigOptions_e.swAddComponentConfigOptions_CurrentSelectedConfig, "", false, "", xm, ym, zm);
                 if (comp is null) throw new InvalidOperationException($"AddComponent5 returned null for '{cpath}'.");
+                bool transformApplied = false;
                 if (swApp.GetMathUtility() is IMathUtility mathUtil)
                 {
                     bool wasFixed = comp.IsFixed();
-                    if (!wasFixed || xm != 0.0 || ym != 0.0 || zm != 0.0)
+                    bool explicitTransform = p.ContainsKey("transform_matrix") || p.ContainsKey("rotation_deg");
+                    if (!wasFixed || explicitTransform || xm != 0.0 || ym != 0.0 || zm != 0.0)
                     {
                         if (wasFixed)
                         {
                             comp.Select4(false, null, false);
                             asm.UnfixComponent();
                         }
-                        double[] xformData = new double[]
-                        {
-                            1.0, 0.0, 0.0,
-                            0.0, 1.0, 0.0,
-                            0.0, 0.0, 1.0,
-                            xm, ym, zm,
-                            1.0,
-                            0.0, 0.0, 0.0
-                        };
                         if (mathUtil.CreateTransform(xformData) is MathTransform xform)
                         {
                             comp.Transform2 = xform;
                             doc.ForceRebuild3(false);
+                            transformApplied = true;
                         }
                         if (wasFixed)
                         {
@@ -2412,7 +2477,237 @@ public sealed class SolidWorksDriver : IDisposable
                         }
                     }
                 }
-                return new() { ["component_name"] = comp.Name2, ["origin_m"] = new[] { xm, ym, zm } };
+                return new()
+                {
+                    ["component_name"] = comp.Name2,
+                    ["origin_m"] = new[] { xm, ym, zm },
+                    ["transform_applied"] = transformApplied,
+                    ["transform_matrix"] = xformData,
+                };
+            }
+
+            case "inspect_assembly_transforms":
+            {
+                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("inspect_assembly_transforms requires active ASSEMBLY.");
+                var compsOut = new List<Dictionary<string, object?>>();
+                if (asm.GetComponents(false) is Array compArr)
+                {
+                    foreach (object? item in compArr)
+                    {
+                        if (item is IComponent2 c)
+                        {
+                            var (mat16, posMm, rot3x3) = ExtractTransformInfo(c);
+                            string solvingMode = c.Solving == (int)swComponentSolvingOption_e.swComponentFlexibleSolving
+                                ? "flexible"
+                                : "rigid";
+                            compsOut.Add(new()
+                            {
+                                ["name"] = c.Name2,
+                                ["suppressed"] = c.IsSuppressed(),
+                                ["fixed"] = c.IsFixed(),
+                                ["solving"] = solvingMode,
+                                ["transform_matrix"] = mat16,
+                                ["position_mm"] = posMm,
+                                ["rotation_matrix"] = rot3x3,
+                            });
+                        }
+                    }
+                }
+                return new()
+                {
+                    ["title"] = doc.GetTitle(),
+                    ["component_count"] = compsOut.Count,
+                    ["components"] = compsOut,
+                };
+            }
+
+            case "set_component_solving":
+            {
+                if (doc is not IAssemblyDoc asm) throw new InvalidOperationException("set_component_solving requires active ASSEMBLY.");
+                string cname = RequireString(p, "component_name");
+                bool flexible = GetBool(p, "flexible", true);
+                int solvingOpt = flexible
+                    ? (int)swComponentSolvingOption_e.swComponentFlexibleSolving
+                    : (int)swComponentSolvingOption_e.swComponentRigidSolving;
+                IComponent2 targetComp = FindAssemblyComponent(asm, cname)
+                    ?? throw new InvalidOperationException($"Component '{cname}' not found in assembly.");
+                doc.ClearSelection2(true);
+                if (!targetComp.Select4(false, null, false) && !ext.SelectByID2(cname, "COMPONENT", 0, 0, 0, false, 0, null, 0))
+                    throw new InvalidOperationException($"Component '{cname}' could not be selected.");
+                int supp = targetComp.GetSuppression2();
+                bool vis = targetComp.Visible == (int)swComponentVisibilityState_e.swComponentVisible;
+                string refCfg = targetComp.ReferencedConfiguration ?? "";
+                bool exclBom = targetComp.ExcludeFromBOM;
+                bool isEnv = targetComp.IsEnvelope();
+                bool okProp = asm.CompConfigProperties6(supp, solvingOpt, vis, !string.IsNullOrEmpty(refCfg), refCfg, exclBom, isEnv, 0);
+                if (!okProp)
+                {
+                    okProp = asm.CompConfigProperties5(supp, solvingOpt, vis, !string.IsNullOrEmpty(refCfg), refCfg, exclBom, isEnv);
+                }
+                doc.ClearSelection2(true);
+                doc.ForceRebuild3(false);
+                if (!okProp)
+                    throw new InvalidOperationException($"CompConfigProperties6 failed setting solving={solvingOpt} on '{targetComp.Name2}'.");
+                return new()
+                {
+                    ["component_name"] = targetComp.Name2,
+                    ["flexible"] = flexible,
+                    ["solving"] = targetComp.Solving,
+                    ["solving_mode"] = flexible ? "flexible" : "rigid",
+                };
+            }
+
+            case "list_dimensions":
+            {
+                var dimsOut = new List<Dictionary<string, object?>>();
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                void ScanFeatureDims(IFeature featObj, string ownerName)
+                {
+                    IDisplayDimension? disp = featObj.GetFirstDisplayDimension() as IDisplayDimension;
+                    while (disp is not null)
+                    {
+                        if (disp.GetDimension2(0) is IDimension dim)
+                        {
+                            string fullName = string.IsNullOrWhiteSpace(dim.FullName) ? dim.Name : dim.FullName;
+                            if (seen.Add(fullName))
+                            {
+                                int dimType = dim.GetType();
+                                double sysVal = dim.SystemValue;
+                                bool isAngular = dimType == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular;
+                                double userVal = isAngular ? Math.Round(sysVal * 180.0 / Math.PI, 6) : Math.Round(sysVal * 1000.0, 6);
+                                dimsOut.Add(new()
+                                {
+                                    ["full_name"] = fullName,
+                                    ["name"] = dim.Name,
+                                    ["feature"] = ownerName,
+                                    ["unit"] = isAngular ? "deg" : "mm",
+                                    ["value"] = userVal,
+                                    ["system_value"] = sysVal,
+                                    ["dimension_type"] = dimType,
+                                });
+                            }
+                        }
+                        disp = featObj.GetNextDisplayDimension(disp) as IDisplayDimension;
+                    }
+                }
+                IFeature? feat = doc.FirstFeature() as IFeature;
+                while (feat is not null)
+                {
+                    ScanFeatureDims(feat, feat.Name);
+                    IFeature? sub = feat.GetFirstSubFeature() as IFeature;
+                    while (sub is not null)
+                    {
+                        ScanFeatureDims(sub, sub.Name);
+                        sub = sub.GetNextSubFeature() as IFeature;
+                    }
+                    feat = feat.GetNextFeature() as IFeature;
+                }
+                return new() { ["count"] = dimsOut.Count, ["dimensions"] = dimsOut };
+            }
+
+            case "set_dimension":
+            {
+                string dimName = (GetString(p, "name") ?? GetString(p, "dimension_name") ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(dimName)) throw new ArgumentException("Missing required parameter 'name'.");
+                IDimension? dim = doc.Parameter(dimName) as IDimension;
+                if (dim is null)
+                {
+                    IFeature? feat = doc.FirstFeature() as IFeature;
+                    while (feat is not null && dim is null)
+                    {
+                        dim = FindDimensionInFeature(feat, dimName);
+                        if (dim is not null) break;
+                        IFeature? sub = feat.GetFirstSubFeature() as IFeature;
+                        while (sub is not null && dim is null)
+                        {
+                            dim = FindDimensionInFeature(sub, dimName);
+                            sub = sub.GetNextSubFeature() as IFeature;
+                        }
+                        feat = feat.GetNextFeature() as IFeature;
+                    }
+                }
+                if (dim is null) throw new InvalidOperationException($"Dimension '{dimName}' not found on active document.");
+
+                int dimType = dim.GetType();
+                bool isAngular = dimType == (int)swDimensionParamType_e.swDimensionParamTypeDoubleAngular
+                    || p.ContainsKey("value_deg")
+                    || string.Equals(GetString(p, "unit"), "deg", StringComparison.OrdinalIgnoreCase);
+                double oldSys = dim.SystemValue;
+                double oldUser = isAngular ? oldSys * 180.0 / Math.PI : oldSys * 1000.0;
+
+                double newUser, newSys;
+                string unitLbl;
+                if (p.ContainsKey("value_deg"))
+                {
+                    newUser = GetDouble(p, "value_deg");
+                    newSys = newUser * Math.PI / 180.0;
+                    unitLbl = "deg";
+                }
+                else if (p.ContainsKey("value_mm"))
+                {
+                    newUser = GetDouble(p, "value_mm");
+                    newSys = newUser * MmToM;
+                    unitLbl = "mm";
+                }
+                else if (p.ContainsKey("value"))
+                {
+                    newUser = GetDouble(p, "value");
+                    newSys = isAngular ? newUser * Math.PI / 180.0 : newUser * MmToM;
+                    unitLbl = isAngular ? "deg" : "mm";
+                }
+                else
+                {
+                    throw new ArgumentException("Provide 'value_mm', 'value_deg', or 'value' for set_dimension.");
+                }
+
+                dim.SetSystemValue3(newSys, (int)swSetValueInConfiguration_e.swSetValue_InThisConfiguration, null);
+                bool rebuilt = doc.ForceRebuild3(false);
+                string resolvedDimName = string.IsNullOrWhiteSpace(dim.FullName) ? dim.Name : dim.FullName;
+                return new()
+                {
+                    ["dimension_name"] = resolvedDimName,
+                    ["unit"] = unitLbl,
+                    ["old_value"] = Math.Round(oldUser, 6),
+                    ["new_value"] = Math.Round(newUser, 6),
+                    ["rebuilt"] = rebuilt,
+                };
+            }
+
+            case "set_material":
+            {
+                if (doc is not IPartDoc partDoc) throw new InvalidOperationException("set_material requires active PART.");
+                string matName = (GetString(p, "material_name") ?? GetString(p, "material") ?? "").Trim();
+                if (string.IsNullOrWhiteSpace(matName)) throw new ArgumentException("Missing required parameter 'material_name'.");
+                string dbName = GetString(p, "database") ?? "";
+                string cfgName = GetString(p, "config_name") ?? "";
+                partDoc.SetMaterialPropertyName2(cfgName, dbName, matName);
+                string dbOut = "";
+                string appliedName = partDoc.GetMaterialPropertyName2(cfgName, out dbOut) ?? "";
+                if (string.IsNullOrWhiteSpace(appliedName) && string.IsNullOrWhiteSpace(dbName))
+                {
+                    partDoc.SetMaterialPropertyName2(cfgName, "SOLIDWORKS Materials", matName);
+                    appliedName = partDoc.GetMaterialPropertyName2(cfgName, out dbOut) ?? "";
+                }
+                doc.ForceRebuild3(false);
+                var massProps = new Dictionary<string, object?>();
+                if (ext.CreateMassProperty() is IMassProperty mp)
+                {
+                    double[]? com = mp.CenterOfMass as double[];
+                    massProps["density_kg_m3"] = Math.Round(mp.Density, 3);
+                    massProps["mass_g"] = Math.Round(mp.Mass * 1000.0, 4);
+                    massProps["volume_mm3"] = Math.Round(mp.Volume * 1e9, 4);
+                    massProps["surface_area_mm2"] = Math.Round(mp.SurfaceArea * 1e6, 4);
+                    massProps["center_of_mass_mm"] = com is { Length: >= 3 }
+                        ? new[] { Math.Round(com[0] * 1000.0, 4), Math.Round(com[1] * 1000.0, 4), Math.Round(com[2] * 1000.0, 4) }
+                        : null;
+                }
+                return new()
+                {
+                    ["material_name"] = string.IsNullOrWhiteSpace(appliedName) ? matName : appliedName,
+                    ["database"] = string.IsNullOrWhiteSpace(dbOut) ? dbName : dbOut,
+                    ["config_name"] = cfgName,
+                    ["mass_properties"] = massProps,
+                };
             }
 
             case "set_component_fixed":
@@ -2939,6 +3234,167 @@ public sealed class SolidWorksDriver : IDisposable
         return count;
     }
 
+    private BridgeBatchExecutionResponse ExecuteBatchOnSta(BridgeBatchExecutionRequest req)
+    {
+        var results = new List<BridgeExecutionResponse>(req.Actions.Count);
+        int succeeded = 0;
+        int? failedIdx = null;
+        string status = "ok";
+
+        for (int i = 0; i < req.Actions.Count; i++)
+        {
+            var step = req.Actions[i];
+            var singleReq = new BridgeExecutionRequest(
+                step.Action,
+                step.Params,
+                req.RollbackOnError,
+                req.TargetPid,
+                false);
+            var stepRes = ExecuteOnSta(singleReq);
+            results.Add(stepRes);
+            if (string.Equals(stepRes.Status, "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                succeeded++;
+            }
+            else
+            {
+                failedIdx ??= i;
+                status = stepRes.Status;
+                if (req.StopOnError) break;
+            }
+        }
+
+        int? wwCount = null;
+        var wwItems = new List<WhatsWrongItemDto>();
+        try
+        {
+            if (_boundApp?.ActiveDoc is IModelDoc2 activeDoc)
+            {
+                wwItems = ReadWhatsWrong(activeDoc.Extension);
+                wwCount = wwItems.Count;
+            }
+        }
+        catch
+        {
+            // Ignore final GetWhatsWrong read failure if connection was unavailable
+        }
+
+        string msg = failedIdx.HasValue
+            ? $"Batch stopped/failed at step {failedIdx.Value} ({results[failedIdx.Value].Action}): {results[failedIdx.Value].Message}"
+            : $"Batch executed {results.Count}/{req.Actions.Count} step(s) successfully.";
+        return new BridgeBatchExecutionResponse(
+            status,
+            req.Actions.Count,
+            results.Count,
+            succeeded,
+            failedIdx,
+            req.StopOnError,
+            req.RollbackOnError,
+            results,
+            wwCount,
+            wwItems,
+            msg);
+    }
+
+    private static double[] BuildTransformArrayFromEulerDeg(
+        double rxDeg,
+        double ryDeg,
+        double rzDeg,
+        double xm,
+        double ym,
+        double zm)
+    {
+        double rx = rxDeg * Math.PI / 180.0;
+        double ry = ryDeg * Math.PI / 180.0;
+        double rz = rzDeg * Math.PI / 180.0;
+        double cx = Math.Cos(rx), sx = Math.Sin(rx);
+        double cy = Math.Cos(ry), sy = Math.Sin(ry);
+        double cz = Math.Cos(rz), sz = Math.Sin(rz);
+
+        double r00 = cy * cz;
+        double r01 = cz * sx * sy - cx * sz;
+        double r02 = cx * cz * sy + sx * sz;
+        double r10 = cy * sz;
+        double r11 = cx * cz + sx * sy * sz;
+        double r12 = cx * sy * sz - cz * sx;
+        double r20 = -sy;
+        double r21 = cy * sx;
+        double r22 = cx * cy;
+
+        return new[]
+        {
+            r00, r10, r20,
+            r01, r11, r21,
+            r02, r12, r22,
+            xm, ym, zm,
+            1.0, 0.0, 0.0, 0.0
+        };
+    }
+
+    private static (double[]? Matrix16, double[]? PositionMm, double[][]? RotationMatrix) ExtractTransformInfo(IComponent2 comp)
+    {
+        try
+        {
+            if (comp.Transform2 is MathTransform xf && xf.ArrayData is double[] arr && arr.Length >= 16)
+            {
+                var mat16 = new double[16];
+                for (int i = 0; i < 16; i++) mat16[i] = Math.Round(arr[i], 9);
+                var posMm = new[]
+                {
+                    Math.Round(arr[9] * 1000.0, 4),
+                    Math.Round(arr[10] * 1000.0, 4),
+                    Math.Round(arr[11] * 1000.0, 4),
+                };
+                var rot3x3 = new[]
+                {
+                    new[] { Math.Round(arr[0], 9), Math.Round(arr[3], 9), Math.Round(arr[6], 9) },
+                    new[] { Math.Round(arr[1], 9), Math.Round(arr[4], 9), Math.Round(arr[7], 9) },
+                    new[] { Math.Round(arr[2], 9), Math.Round(arr[5], 9), Math.Round(arr[8], 9) },
+                };
+                return (mat16, posMm, rot3x3);
+            }
+        }
+        catch
+        {
+            // Ignore unreadable transform
+        }
+        return (null, null, null);
+    }
+
+    private static IComponent2? FindAssemblyComponent(IAssemblyDoc asm, string cname)
+    {
+        if (asm.GetComponents(false) is Array compArr)
+        {
+            foreach (object? item in compArr)
+            {
+                if (item is IComponent2 c && (c.Name2.Equals(cname, StringComparison.OrdinalIgnoreCase)
+                    || c.Name2.EndsWith($"/{cname}", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static IDimension? FindDimensionInFeature(IFeature featObj, string dimName)
+    {
+        IDisplayDimension? disp = featObj.GetFirstDisplayDimension() as IDisplayDimension;
+        while (disp is not null)
+        {
+            if (disp.GetDimension2(0) is IDimension dim)
+            {
+                if (string.Equals(dim.FullName, dimName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(dim.Name, dimName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return dim;
+                }
+            }
+            disp = featObj.GetNextDisplayDimension(disp) as IDisplayDimension;
+        }
+        return null;
+    }
+
     private static (string MateName, int MateTypeId, int ErrorStatus) AddMateCore(
         IAssemblyDoc asm,
         IModelDoc2 doc,
@@ -2948,12 +3404,12 @@ public sealed class SolidWorksDriver : IDisposable
         string mName = RequireString(p, "mate_type");
         if (!MateTypeIds.TryGetValue(mName, out int mId)) throw new ArgumentException($"Unsupported mate_type '{mName}'.");
         int align = GetInt(p, "alignment", 0);
-        bool flip = GetBool(p, "flip", false);
+        bool flip = p.ContainsKey("reverse") ? GetBool(p, "reverse", false) : GetBool(p, "flip", false);
         double distM = GetDouble(p, "distance_mm", 0) * MmToM;
         double minM = GetDouble(p, "min_mm", 0) * MmToM;
         double maxM = GetDouble(p, "max_mm", 0) * MmToM;
-        double gA = GetDouble(p, "gear_ratio_a", 1.0);
-        double gB = GetDouble(p, "gear_ratio_b", 1.0);
+        double gA = p.ContainsKey("ratio_num") ? GetDouble(p, "ratio_num", 1.0) : GetDouble(p, "gear_ratio_a", 1.0);
+        double gB = p.ContainsKey("ratio_den") ? GetDouble(p, "ratio_den", 1.0) : GetDouble(p, "gear_ratio_b", 1.0);
         double angRad = GetDouble(p, "angle_deg", 0) * Math.PI / 180.0;
         double minAng = GetDouble(p, "min_angle_deg", 0) * Math.PI / 180.0;
         double maxAng = GetDouble(p, "max_angle_deg", 0) * Math.PI / 180.0;

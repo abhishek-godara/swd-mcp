@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -9,6 +10,15 @@ public static class Program
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         WriteIndented = false,
+    };
+
+    private static readonly string[] BlockedPatterns =
+    {
+        "Dispatch(\"SldWorks",
+        "Dispatch('SldWorks",
+        "DispatchEx(",
+        "taskkill",
+        "Stop-Process",
     };
 
     public static async Task<int> Main(string[] args)
@@ -31,6 +41,39 @@ public static class Program
             listener.Stop();
         };
 
+        string queueDir = @"D:\swd-mcp\bridge_queue";
+        Directory.CreateDirectory(queueDir);
+        _ = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                try
+                {
+                    foreach (var reqFile in Directory.GetFiles(queueDir, "*.req.json"))
+                    {
+                        string respFile = reqFile.Replace(".req.json", ".resp.json");
+                        string tmpFile = respFile + ".tmp";
+                        try
+                        {
+                            string body = await File.ReadAllTextAsync(reqFile, Encoding.UTF8);
+                            File.Delete(reqFile);
+                            using var doc = JsonDocument.Parse(body);
+                            var res = await RunPythonOnDesktopAsync(doc.RootElement);
+                            await File.WriteAllTextAsync(tmpFile, JsonSerializer.Serialize(res, JsonOpts), Encoding.UTF8);
+                            File.Move(tmpFile, respFile, true);
+                        }
+                        catch (Exception ex)
+                        {
+                            try { File.Delete(reqFile); } catch { }
+                            await File.WriteAllTextAsync(respFile, JsonSerializer.Serialize(new { status = "error", message = ex.Message }, JsonOpts), Encoding.UTF8);
+                        }
+                    }
+                }
+                catch { }
+                await Task.Delay(150);
+            }
+        });
+
         while (!cts.IsCancellationRequested)
         {
             HttpListenerContext ctx;
@@ -51,6 +94,109 @@ public static class Program
         }
 
         return 0;
+    }
+
+    private static async Task<object> RunPythonOnDesktopAsync(JsonElement root)
+    {
+        string? scriptPath = root.TryGetProperty("script_path", out var spEl) && spEl.ValueKind == JsonValueKind.String
+            ? spEl.GetString()
+            : null;
+        string? code = root.TryGetProperty("code", out var cEl) && cEl.ValueKind == JsonValueKind.String
+            ? cEl.GetString()
+            : null;
+        string workingDir = root.TryGetProperty("working_dir", out var wdEl) && wdEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(wdEl.GetString())
+            ? wdEl.GetString()!
+            : @"D:\btp-ai";
+        int timeoutSec = root.TryGetProperty("timeout_sec", out var tEl) && tEl.ValueKind == JsonValueKind.Number
+            ? Math.Clamp(tEl.GetInt32(), 5, 300)
+            : 90;
+
+        if (string.IsNullOrWhiteSpace(scriptPath) && string.IsNullOrWhiteSpace(code))
+            throw new InvalidOperationException("Either script_path or code is required.");
+
+        string? tempFile = null;
+        string targetScript;
+        string contentToScan;
+
+        if (!string.IsNullOrWhiteSpace(scriptPath))
+        {
+            if (!File.Exists(scriptPath))
+                throw new InvalidOperationException($"script_path not found: {scriptPath}");
+            targetScript = scriptPath;
+            contentToScan = await File.ReadAllTextAsync(scriptPath);
+        }
+        else
+        {
+            tempFile = Path.Combine(Path.GetTempPath(), $"sw_bridge_{Guid.NewGuid():N}.py");
+            await File.WriteAllTextAsync(tempFile, code!, new UTF8Encoding(false));
+            targetScript = tempFile;
+            contentToScan = code!;
+        }
+
+        try
+        {
+            foreach (var bad in BlockedPatterns)
+            {
+                if (contentToScan.Contains(bad, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Blocked unsafe pattern '{bad}' in Python script. Always use GetActiveObject('SldWorks.Application').");
+            }
+
+            int swBefore = Process.GetProcessesByName("SLDWORKS").Length;
+            if (swBefore != 1)
+                throw new InvalidOperationException($"Expected exactly 1 SLDWORKS process, found {swBefore}.");
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = "python",
+                Arguments = $"\"{targetScript}\"",
+                WorkingDirectory = Directory.Exists(workingDir) ? workingDir : @"D:\btp-ai",
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+
+            var swTimer = Stopwatch.StartNew();
+            using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start python process.");
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+            var stderrTask = proc.StandardError.ReadToEndAsync();
+
+            using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec));
+            bool timedOut = false;
+            try
+            {
+                await proc.WaitForExitAsync(timeoutCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                timedOut = true;
+                try { proc.Kill(entireProcessTree: true); } catch { }
+            }
+
+            string stdout = await stdoutTask;
+            string stderr = await stderrTask;
+            swTimer.Stop();
+            int swAfter = Process.GetProcessesByName("SLDWORKS").Length;
+
+            return new
+            {
+                status = (!timedOut && proc.ExitCode == 0) ? "ok" : "error",
+                exit_code = timedOut ? -1 : proc.ExitCode,
+                timed_out = timedOut,
+                sldworks_count_before = swBefore,
+                sldworks_count_after = swAfter,
+                duration_ms = swTimer.ElapsedMilliseconds,
+                stdout,
+                stderr,
+            };
+        }
+        finally
+        {
+            if (tempFile != null)
+            {
+                try { File.Delete(tempFile); } catch { }
+            }
+        }
     }
 
     private static async Task HandleRequestAsync(HttpListenerContext ctx, SolidWorksDriver driver)
@@ -82,6 +228,21 @@ public static class Program
                 var req = JsonSerializer.Deserialize<BridgeExecutionRequest>(body, JsonOpts)
                     ?? throw new InvalidOperationException("Invalid JSON execution request.");
                 payload = driver.Execute(req);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path is "/execute_batch" or "/execute-batch")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                var req = JsonSerializer.Deserialize<BridgeBatchExecutionRequest>(body, JsonOpts)
+                    ?? throw new InvalidOperationException("Invalid JSON batch execution request.");
+                payload = driver.ExecuteBatch(req);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path is "/run-python" or "/run_python")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                payload = await RunPythonOnDesktopAsync(doc.RootElement);
             }
             else if (ctx.Request.HttpMethod == "POST" && path == "/visual")
             {

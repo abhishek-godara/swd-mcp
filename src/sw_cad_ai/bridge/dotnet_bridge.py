@@ -161,6 +161,52 @@ class DotNetSolidWorksBridge:
                 "message": f".NET SolidWorks sidecar unreachable at {self.base_url}: {exc}",
             }
 
+    def execute_batch(
+        self,
+        actions: Sequence[dict[str, Any]],
+        *,
+        stop_on_error: bool = True,
+        rollback_on_error: bool = True,
+        target_pid: int | None = None,
+        allow_spawn: bool = False,
+    ) -> dict[str, Any]:
+        """Execute a batch of SolidWorks COM actions sequentially on the .NET STA sidecar."""
+        step_list = [
+            {
+                "action": str(step["action"]),
+                "params": dict(step.get("params") or {}),
+            }
+            for step in actions
+        ]
+        try:
+            req_timeout = min(300.0, max(self.timeout_sec, 15.0 * max(1, len(step_list))))
+            return self._request_json(
+                "POST",
+                "/execute_batch",
+                {
+                    "actions": step_list,
+                    "stop_on_error": bool(stop_on_error),
+                    "rollback_on_error": bool(rollback_on_error),
+                    "target_pid": target_pid,
+                    "allow_spawn": bool(allow_spawn),
+                },
+                timeout_sec=req_timeout,
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {
+                "status": "unavailable",
+                "total_steps": len(step_list),
+                "executed_steps": 0,
+                "succeeded_steps": 0,
+                "failed_step_index": 0 if step_list else None,
+                "stop_on_error": bool(stop_on_error),
+                "rollback_on_error": bool(rollback_on_error),
+                "results": [],
+                "whats_wrong_count": None,
+                "whats_wrong_items": [],
+                "message": f".NET SolidWorks sidecar unreachable at {self.base_url}: {exc}",
+            }
+
     def capture_visual(
         self,
         output_dir: str | Path,

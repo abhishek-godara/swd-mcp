@@ -154,6 +154,7 @@ def test_mcp_server_exposes_16_tools_and_runs_end_to_end(tmp_path: Path) -> None
         "plan_assembly_change",
         "discover_solidworks_actions",
         "execute_solidworks_action",
+        "execute_solidworks_batch",
         "capture_solidworks_visual",
         "consult_engineering_brain",
         "cache_engineering_knowledge",

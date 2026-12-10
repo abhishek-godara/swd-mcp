@@ -69,6 +69,8 @@ _READ_ONLY_OR_VIEW_ACTIONS = {
     "save_doc",
     "export_step",
     "list_equations",
+    "list_dimensions",
+    "inspect_assembly_transforms",
     "check_interference",
     "set_view",
     "zoom_to_fit",
@@ -119,6 +121,83 @@ class ExecutionResult(BaseModel):
     rolled_back: bool = False
     com_args_preview: dict[str, Any] = Field(default_factory=dict)
     message: str
+
+
+class BatchExecutionResult(BaseModel):
+    """Structured batch execution payload returned by execute_solidworks_batch."""
+
+    status: ExecutionStatus
+    total_steps: int
+    executed_steps: int
+    succeeded_steps: int
+    failed_step_index: int | None = None
+    stop_on_error: bool = True
+    rollback_on_error: bool = True
+    results: list[ExecutionResult] = Field(default_factory=list)
+    whats_wrong_count: int | None = None
+    whats_wrong_items: list[WhatsWrongItem] = Field(default_factory=list)
+    message: str
+
+
+def _rotation_deg_to_sw_array(
+    rx_deg: float,
+    ry_deg: float,
+    rz_deg: float,
+    x_m: float = 0.0,
+    y_m: float = 0.0,
+    z_m: float = 0.0,
+) -> list[float]:
+    """Build SolidWorks 16-float MathTransform.ArrayData from XYZ Euler angles (deg) and translation (m)."""
+    cx, sx = math.cos(math.radians(rx_deg)), math.sin(math.radians(rx_deg))
+    cy, sy = math.cos(math.radians(ry_deg)), math.sin(math.radians(ry_deg))
+    cz, sz = math.cos(math.radians(rz_deg)), math.sin(math.radians(rz_deg))
+
+    # R = Rz(rz) * Ry(ry) * Rx(rx) (column-vector convention); SW stores local axes in rows 0..2
+    r00 = cy * cz
+    r01 = cz * sx * sy - cx * sz
+    r02 = cx * cz * sy + sx * sz
+
+    r10 = cy * sz
+    r11 = cx * cz + sx * sy * sz
+    r12 = cx * sy * sz - cz * sx
+
+    r20 = -sy
+    r21 = cy * sx
+    r22 = cx * cy
+
+    return [
+        r00, r10, r20,
+        r01, r11, r21,
+        r02, r12, r22,
+        float(x_m), float(y_m), float(z_m),
+        1.0, 0.0, 0.0, 0.0,
+    ]
+
+
+def _extract_sw_transform_info(comp: Any) -> tuple[list[float] | None, list[float] | None, list[list[float]] | None]:
+    """Extract 16-float ArrayData, position_mm [x, y, z], and 3x3 rotation matrix from IComponent2.Transform2."""
+    try:
+        xf = _call_or_attr(comp, "Transform2") if hasattr(comp, "Transform2") else None
+        arr_raw = _call_or_attr(xf, "ArrayData") if xf is not None and hasattr(xf, "ArrayData") else None
+        if arr_raw is None:
+            return None, None, None
+        arr = [float(v) for v in list(arr_raw)]
+        if len(arr) < 16:
+            return None, None, None
+        matrix16 = [round(v, 9) for v in arr[:16]]
+        pos_mm = [
+            round(arr[9] * 1000.0, 4),
+            round(arr[10] * 1000.0, 4),
+            round(arr[11] * 1000.0, 4),
+        ]
+        rot3x3 = [
+            [round(arr[0], 9), round(arr[3], 9), round(arr[6], 9)],
+            [round(arr[1], 9), round(arr[4], 9), round(arr[7], 9)],
+            [round(arr[2], 9), round(arr[5], 9), round(arr[8], 9)],
+        ]
+        return matrix16, pos_mm, rot3x3
+    except Exception:
+        return None, None, None
 
 
 def mm_to_m(value_mm: float) -> float:
@@ -440,20 +519,129 @@ class SolidWorksExecutor:
         self,
         steps: Sequence[dict[str, Any]],
         *,
+        stop_on_error: bool = True,
         rollback_on_error: bool = True,
+        backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+        allow_spawn: bool = False,
     ) -> list[ExecutionResult]:
-        """Execute a sequence of {'action': ..., 'params': ...} calls, stopping on failure."""
+        """Execute a sequence of {'action': ..., 'params': ...} calls, returning per-step results."""
+        active_backend = resolve_bridge_backend(backend) if backend is not None else self._backend
+        if active_backend == "dotnet":
+            report = self.execute_batch_report(
+                steps,
+                stop_on_error=stop_on_error,
+                rollback_on_error=rollback_on_error,
+                backend=active_backend,
+                target_pid=target_pid,
+                allow_spawn=allow_spawn,
+            )
+            if report.results:
+                return report.results
+            if steps:
+                return [
+                    ExecutionResult(
+                        status=report.status,
+                        action=str(steps[0].get("action", "batch")).strip().lower(),
+                        sldworks_running=False,
+                        connected=False,
+                        message=report.message,
+                    )
+                ]
+            return []
+
         results: list[ExecutionResult] = []
         for step in steps:
             res = self.execute(
                 action=str(step["action"]),
                 params=step.get("params") or {},
                 rollback_on_error=rollback_on_error,
+                backend=active_backend,
+                target_pid=target_pid,
+                allow_spawn=allow_spawn,
             )
             results.append(res)
-            if res.status != ExecutionStatus.OK:
+            if stop_on_error and res.status != ExecutionStatus.OK:
                 break
         return results
+
+    def execute_batch_report(
+        self,
+        actions: Sequence[dict[str, Any]],
+        *,
+        stop_on_error: bool = True,
+        rollback_on_error: bool = True,
+        backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+        allow_spawn: bool = False,
+    ) -> BatchExecutionResult:
+        """Execute multiple SolidWorks actions in one call, returning per-step results, failed index, and GetWhatsWrong."""
+        active_backend = resolve_bridge_backend(backend) if backend is not None else self._backend
+        step_list = list(actions)
+        if active_backend == "dotnet":
+            raw = self._dotnet_bridge.execute_batch(
+                step_list,
+                stop_on_error=stop_on_error,
+                rollback_on_error=rollback_on_error,
+                target_pid=target_pid,
+                allow_spawn=allow_spawn,
+            )
+            return BatchExecutionResult.model_validate(raw)
+
+        results: list[ExecutionResult] = []
+        failed_idx: int | None = None
+        for idx, step in enumerate(step_list):
+            res = self.execute(
+                action=str(step["action"]),
+                params=step.get("params") or {},
+                rollback_on_error=rollback_on_error,
+                backend="python",
+                target_pid=target_pid,
+                allow_spawn=allow_spawn,
+            )
+            results.append(res)
+            if res.status != ExecutionStatus.OK and failed_idx is None:
+                failed_idx = idx
+                if stop_on_error:
+                    break
+
+        succeeded = sum(1 for r in results if r.status == ExecutionStatus.OK)
+        overall_status = (
+            results[failed_idx].status if failed_idx is not None else ExecutionStatus.OK
+        )
+
+        ww_count: int | None = results[-1].whats_wrong_after if results else None
+        ww_items: list[WhatsWrongItem] = []
+        if self._bridge.is_sldworks_running():
+            ok, sw_app, _msg = self._bridge._connect()
+            if ok and sw_app is not None:
+                try:
+                    doc = _call_or_attr(sw_app, "ActiveDoc")
+                    if doc is not None:
+                        ext = _call_or_attr(doc, "Extension")
+                        if ext is not None:
+                            ww_count, ww_items = self._bridge._read_whats_wrong(ext)
+                except Exception:
+                    pass
+
+        msg = (
+            f"Executed {len(results)}/{len(step_list)} action(s) cleanly (GetWhatsWrong={ww_count})."
+            if failed_idx is None
+            else f"Batch stopped/failed at step index {failed_idx} ({results[failed_idx].action}): {results[failed_idx].message}"
+        )
+        return BatchExecutionResult(
+            status=overall_status,
+            total_steps=len(step_list),
+            executed_steps=len(results),
+            succeeded_steps=succeeded,
+            failed_step_index=failed_idx,
+            stop_on_error=stop_on_error,
+            rollback_on_error=rollback_on_error,
+            results=results,
+            whats_wrong_count=ww_count,
+            whats_wrong_items=ww_items,
+            message=msg,
+        )
 
     def _exec_doc_lifecycle(
         self,
@@ -1042,10 +1230,33 @@ class SolidWorksExecutor:
             return {"flattened": flatten}, preview
 
         # --- Assemblies & Mates ---
-        if action_key == "insert_component":
+        if action_key in ("insert_component", "add_component"):
             cpath = str(p["component_path"])
-            xm, ym, zm = mm_to_m(p.get("x_mm", 0.0)), mm_to_m(p.get("y_mm", 0.0)), mm_to_m(p.get("z_mm", 0.0))
-            preview = {"component_path": cpath, "origin_m": [xm, ym, zm]}
+            raw_xform = p.get("transform_matrix")
+            raw_rot = p.get("rotation_deg")
+            xform_array: list[float] | None = None
+            if raw_xform is not None:
+                if not isinstance(raw_xform, (list, tuple)) or len(raw_xform) < 16:
+                    raise ValueError("Parameter 'transform_matrix' must be a 16-element float array.")
+                xform_array = [float(v) for v in raw_xform[:16]]
+                xm = mm_to_m(p["x_mm"]) if "x_mm" in p else xform_array[9]
+                ym = mm_to_m(p["y_mm"]) if "y_mm" in p else xform_array[10]
+                zm = mm_to_m(p["z_mm"]) if "z_mm" in p else xform_array[11]
+                xform_array[9], xform_array[10], xform_array[11] = xm, ym, zm
+            else:
+                xm, ym, zm = mm_to_m(p.get("x_mm", 0.0)), mm_to_m(p.get("y_mm", 0.0)), mm_to_m(p.get("z_mm", 0.0))
+                if raw_rot is not None:
+                    if not isinstance(raw_rot, (list, tuple)) or len(raw_rot) < 3:
+                        raise ValueError("Parameter 'rotation_deg' must be a 3-element array [rx, ry, rz].")
+                    xform_array = _rotation_deg_to_sw_array(
+                        float(raw_rot[0]), float(raw_rot[1]), float(raw_rot[2]), xm, ym, zm
+                    )
+
+            preview = {
+                "component_path": cpath,
+                "origin_m": [xm, ym, zm],
+                "has_transform": xform_array is not None,
+            }
             ext_l = Path(cpath).suffix.lower()
             ctype = _DOC_TYPE_BY_EXT.get(ext_l, 1)
             if hasattr(sw_app, "_oleobj_"):
@@ -1055,8 +1266,102 @@ class SolidWorksExecutor:
             comp = doc.AddComponent5(cpath, 0, "", False, "", xm, ym, zm)
             if comp is None:
                 raise RuntimeError(f"AddComponent5 returned None for '{cpath}'.")
+
+            transform_applied = False
+            if xform_array is not None:
+                was_fixed = bool(_call_or_attr(comp, "IsFixed")) if hasattr(comp, "IsFixed") else False
+                if was_fixed and hasattr(doc, "UnfixComponent"):
+                    if hasattr(comp, "Select4"):
+                        comp.Select4(False, None, False)
+                    doc.UnfixComponent()
+                if hasattr(sw_app, "GetMathUtility"):
+                    math_util = _call_or_attr(sw_app, "GetMathUtility")
+                    xform_obj = math_util.CreateTransform(_double_array_variant(math_util, xform_array))
+                    comp.Transform2 = xform_obj
+                    transform_applied = True
+                else:
+                    comp.Transform2 = xform_array
+                    transform_applied = True
+                if hasattr(doc, "ForceRebuild3"):
+                    doc.ForceRebuild3(False)
+                if was_fixed and hasattr(doc, "FixComponent"):
+                    if hasattr(comp, "Select4"):
+                        comp.Select4(False, None, False)
+                    doc.FixComponent()
+                    if hasattr(doc, "ClearSelection2"):
+                        doc.ClearSelection2(True)
+
             cname = str(_call_or_attr(comp, "Name2") if hasattr(comp, "Name2") else _call_or_attr(comp, "Name"))
-            return {"component_name": cname}, preview
+            res_payload: dict[str, Any] = {"component_name": cname, "origin_m": [xm, ym, zm]}
+            if transform_applied and xform_array is not None:
+                res_payload["transform_applied"] = True
+                res_payload["transform_matrix"] = xform_array
+            return res_payload, preview
+
+        if action_key == "inspect_assembly_transforms":
+            if not hasattr(doc, "GetComponents"):
+                raise RuntimeError("inspect_assembly_transforms requires an active ASSEMBLY.")
+            comps_raw = list(doc.GetComponents(False) or ())
+            comps_out: list[dict[str, Any]] = []
+            for comp in comps_raw:
+                cname = str(_call_or_attr(comp, "Name2") if hasattr(comp, "Name2") else _call_or_attr(comp, "Name"))
+                suppressed = bool(_call_or_attr(comp, "IsSuppressed")) if hasattr(comp, "IsSuppressed") else False
+                fixed = bool(_call_or_attr(comp, "IsFixed")) if hasattr(comp, "IsFixed") else False
+                solving = None
+                if hasattr(comp, "Solving"):
+                    try:
+                        solving = "flexible" if int(_call_or_attr(comp, "Solving")) == 1 else "rigid"
+                    except Exception:
+                        solving = None
+                mat16, pos_mm, rot3x3 = _extract_sw_transform_info(comp)
+                comps_out.append(
+                    {
+                        "name": cname,
+                        "suppressed": suppressed,
+                        "fixed": fixed,
+                        "solving": solving,
+                        "transform_matrix": mat16,
+                        "position_mm": pos_mm,
+                        "rotation_matrix": rot3x3,
+                    }
+                )
+            title = str(_call_or_attr(doc, "GetTitle")) if hasattr(doc, "GetTitle") else ""
+            return {"title": title, "component_count": len(comps_out), "components": comps_out}, preview
+
+        if action_key == "set_component_solving":
+            cname = str(p["component_name"])
+            flexible = bool(p.get("flexible", True))
+            solving_val = 1 if flexible else 0  # swComponentFlexibleSolving = 1, swComponentRigidSolving = 0
+            comp = self._find_component(doc, cname)
+            try:
+                comp.Solving = solving_val
+            except Exception:
+                if hasattr(comp, "Select4"):
+                    comp.Select4(False, None, False)
+                else:
+                    self._select_by_id(doc, cname, "COMPONENT")
+                supp = int(_call_or_attr(comp, "GetSuppression2")) if hasattr(comp, "GetSuppression2") else 2
+                vis = int(_call_or_attr(comp, "Visible")) == 1 if hasattr(comp, "Visible") else True
+                ref_cfg = str(_call_or_attr(comp, "ReferencedConfiguration") or "") if hasattr(comp, "ReferencedConfiguration") else ""
+                excl_bom = bool(_call_or_attr(comp, "ExcludeFromBOM")) if hasattr(comp, "ExcludeFromBOM") else False
+                is_env = bool(_call_or_attr(comp, "IsEnvelope")) if hasattr(comp, "IsEnvelope") else False
+                if hasattr(doc, "CompConfigProperties6"):
+                    doc.CompConfigProperties6(supp, solving_val, vis, bool(ref_cfg), ref_cfg, excl_bom, is_env, 0)
+                elif hasattr(doc, "CompConfigProperties5"):
+                    doc.CompConfigProperties5(supp, solving_val, vis, bool(ref_cfg), ref_cfg, excl_bom, is_env)
+                else:
+                    raise
+                if hasattr(doc, "ClearSelection2"):
+                    doc.ClearSelection2(True)
+            if hasattr(doc, "ForceRebuild3"):
+                doc.ForceRebuild3(False)
+            preview = {"component_name": cname, "flexible": flexible, "solving": solving_val}
+            return {
+                "component_name": str(_call_or_attr(comp, "Name2") if hasattr(comp, "Name2") else cname),
+                "flexible": flexible,
+                "solving": solving_val,
+                "solving_mode": "flexible" if flexible else "rigid",
+            }, preview
 
         if action_key == "transform_component":
             cname = str(p["component_name"])
@@ -1074,20 +1379,53 @@ class SolidWorksExecutor:
                 comp.Transform2 = [dx_m, dy_m, dz_m]
             return {"transformed": cname, "delta_m": [dx_m, dy_m, dz_m]}, preview
 
+        if action_key == "name_face_by_ray":
+            entity_name = str(p["entity_name"]).strip()
+            if not entity_name:
+                raise ValueError("Parameter 'entity_name' must not be empty.")
+            tw = int(p.get("type_wanted", 2))
+            ext = _call_or_attr(doc, "Extension")
+            if hasattr(doc, "ClearSelection2"):
+                doc.ClearSelection2(True)
+            if isinstance(p.get("face_ray"), dict):
+                fr = p["face_ray"]
+                ro = [mm_to_m(v) for v in fr["origin_mm"][:3]]
+                rd = [float(v) for v in fr["dir"][:3]]
+                rr = mm_to_m(fr.get("ray_radius_mm", 2.5))
+                tw = int(fr.get("type_wanted", tw))
+            else:
+                ro = [mm_to_m(v) for v in p["origin_mm"][:3]]
+                rd = [float(v) for v in p["dir"][:3]]
+                rr = mm_to_m(p.get("ray_radius_mm", 2.5))
+            if not bool(ext.SelectByRay(ro[0], ro[1], ro[2], rd[0], rd[1], rd[2], rr, tw, False, 0, 0)):
+                raise RuntimeError(f"SelectByRay missed target entity for '{entity_name}'.")
+            sel_mgr = _call_or_attr(doc, "SelectionManager")
+            ent_obj = sel_mgr.GetSelectedObject6(1, -1)
+            if ent_obj is None:
+                raise RuntimeError(f"No entity selected by ray for '{entity_name}'.")
+            named = bool(doc.SetEntityName(ent_obj, entity_name))
+            verified = str(doc.GetEntityName(ent_obj) or "") if hasattr(doc, "GetEntityName") else entity_name
+            if hasattr(doc, "ClearSelection2"):
+                doc.ClearSelection2(True)
+            if not named:
+                raise RuntimeError(f"SetEntityName returned False for '{entity_name}'.")
+            return {"entity_name": entity_name, "named": named, "verified_name": verified, "type_wanted": tw}, preview
+
         if action_key == "add_mate":
             mname = str(p["mate_type"]).strip().lower()
             if mname not in _MATE_TYPE_IDS:
                 raise KeyError(f"Unsupported mate_type '{mname}'")
             mtype_id = _MATE_TYPE_IDS[mname]
             align = int(p.get("alignment", 0))
+            flip = bool(p.get("reverse", p.get("flip", False)))
             dist_m = mm_to_m(p.get("distance_mm", 0.0))
             min_m = mm_to_m(p.get("min_mm", 0.0))
             max_m = mm_to_m(p.get("max_mm", 0.0))
             ang_rad = deg_to_rad(p.get("angle_deg", 0.0))
             min_ang = deg_to_rad(p.get("min_angle_deg", 0.0))
             max_ang = deg_to_rad(p.get("max_angle_deg", 0.0))
-            g_a = float(p.get("gear_ratio_a", 1.0))
-            g_b = float(p.get("gear_ratio_b", 1.0))
+            g_a = float(p.get("ratio_num", p.get("gear_ratio_a", 1.0)))
+            g_b = float(p.get("ratio_den", p.get("gear_ratio_b", 1.0)))
             preview = {
                 "mate_type": mname,
                 "mate_type_id": mtype_id,
@@ -1095,19 +1433,118 @@ class SolidWorksExecutor:
                 "angle_rad": round(ang_rad, 6),
                 "min_m": min_m,
                 "max_m": max_m,
+                "ratio_num": g_a,
+                "ratio_den": g_b,
+                "reverse": flip,
             }
             if hasattr(doc, "_oleobj_"):
                 v_err = _byref_i4(doc, 0)
                 doc.AddMate5(
-                    mtype_id, align, False, dist_m, min_m, max_m, g_a, g_b,
+                    mtype_id, align, flip, dist_m, min_m, max_m, g_a, g_b,
                     ang_rad, min_ang, max_ang, False, False, 0, v_err,
                 )
             else:
                 doc.AddMate5(
-                    mtype_id, align, False, dist_m, min_m, max_m, g_a, g_b,
+                    mtype_id, align, flip, dist_m, min_m, max_m, g_a, g_b,
                     ang_rad, min_ang, max_ang, False, False, 0,
                 )
-            return {"mate_added": mname, "mate_type_id": mtype_id}, preview
+            return {"mate_added": mname, "mate_type_id": mtype_id, "ratio_num": g_a, "ratio_den": g_b, "reverse": flip}, preview
+
+        if action_key == "add_mate_by_entity_name":
+            mname = str(p["mate_type"]).strip().lower()
+            if mname not in _MATE_TYPE_IDS:
+                raise KeyError(f"Unsupported mate_type '{mname}'")
+            mtype_id = _MATE_TYPE_IDS[mname]
+            ent1 = str(p["entity1_name"]).strip()
+            comp1 = p.get("comp1_name")
+            type1 = str(p.get("entity1_type", "FACE")).strip().upper()
+            ent2 = str(p["entity2_name"]).strip()
+            comp2 = p.get("comp2_name")
+            type2 = str(p.get("entity2_type", "FACE")).strip().upper()
+            asm_title = Path(str(_call_or_attr(doc, "GetTitle"))).stem if hasattr(doc, "GetTitle") else ""
+
+            def _select_named(c_name: str | None, e_name: str, e_type: str, append: bool) -> str:
+                resolved_c = c_name
+                resolved_e = e_name
+                resolved_asm = asm_title
+                if not resolved_c and "@" in resolved_e:
+                    parts = [pt.strip() for pt in resolved_e.split("@") if pt.strip()]
+                    if len(parts) >= 2:
+                        resolved_e, resolved_c = parts[0], parts[1]
+                    if len(parts) >= 3:
+                        resolved_asm = parts[2]
+                if not resolved_c:
+                    raise KeyError(f"comp_name is required for entity '{e_name}'")
+                full_id = f"{resolved_e}@{resolved_c}@{resolved_asm}" if resolved_asm else f"{resolved_e}@{resolved_c}"
+                short_id = f"{resolved_e}@{resolved_c}"
+                if self._select_by_id(doc, full_id, e_type, append=append, mark=1) or self._select_by_id(
+                    doc, short_id, e_type, append=append, mark=1
+                ):
+                    return full_id
+                comp = self._find_component(doc, resolved_c)
+                c_doc = _call_or_attr(comp, "GetModelDoc2") if hasattr(comp, "GetModelDoc2") else None
+                if c_doc is not None and hasattr(c_doc, "GetEntityByName"):
+                    sw_type = 1 if e_type == "EDGE" else (3 if e_type == "VERTEX" else 2)
+                    local_ent = c_doc.GetEntityByName(resolved_e, sw_type)
+                    if local_ent is not None:
+                        corr = comp.GetCorrespondingEntity(local_ent) if hasattr(comp, "GetCorrespondingEntity") else local_ent
+                        target_ent = corr or local_ent
+                        sel_mgr = _call_or_attr(doc, "SelectionManager")
+                        sel_data = sel_mgr.CreateSelectData() if hasattr(sel_mgr, "CreateSelectData") else None
+                        if sel_data is not None:
+                            sel_data.Mark = 1
+                        if target_ent.Select4(append, sel_data):
+                            return short_id
+                raise RuntimeError(f"Named entity '{resolved_e}' ({e_type}) on '{resolved_c}' could not be selected.")
+
+            if hasattr(doc, "ClearSelection2"):
+                doc.ClearSelection2(True)
+            res1 = _select_named(comp1, ent1, type1, append=False)
+            res2 = _select_named(comp2, ent2, type2, append=True)
+
+            align = int(p.get("alignment", 0))
+            flip = bool(p.get("reverse", p.get("flip", False)))
+            dist_m = mm_to_m(p.get("distance_mm", 0.0))
+            min_m = mm_to_m(p.get("min_mm", 0.0))
+            max_m = mm_to_m(p.get("max_mm", 0.0))
+            ang_rad = deg_to_rad(p.get("angle_deg", 0.0))
+            min_ang = deg_to_rad(p.get("min_angle_deg", 0.0))
+            max_ang = deg_to_rad(p.get("max_angle_deg", 0.0))
+            g_a = float(p.get("ratio_num", p.get("gear_ratio_a", 1.0)))
+            g_b = float(p.get("ratio_den", p.get("gear_ratio_b", 1.0)))
+            preview = {
+                "mate_type": mname,
+                "mate_type_id": mtype_id,
+                "entity1_resolved": res1,
+                "entity2_resolved": res2,
+                "ratio_num": g_a,
+                "ratio_den": g_b,
+                "reverse": flip,
+            }
+            if hasattr(doc, "_oleobj_"):
+                v_err = _byref_i4(doc, 0)
+                doc.AddMate5(
+                    mtype_id, align, flip, dist_m, min_m, max_m, g_a, g_b,
+                    ang_rad, min_ang, max_ang, False, False, 0, v_err,
+                )
+            else:
+                doc.AddMate5(
+                    mtype_id, align, flip, dist_m, min_m, max_m, g_a, g_b,
+                    ang_rad, min_ang, max_ang, False, False, 0,
+                )
+            if hasattr(doc, "ClearSelection2"):
+                doc.ClearSelection2(True)
+            if hasattr(doc, "ForceRebuild3"):
+                doc.ForceRebuild3(False)
+            return {
+                "mate_added": mname,
+                "mate_type_id": mtype_id,
+                "entity1_resolved": res1,
+                "entity2_resolved": res2,
+                "ratio_num": g_a,
+                "ratio_den": g_b,
+                "reverse": flip,
+            }, preview
 
         if action_key == "add_mate_by_ray":
             mname = str(p["mate_type"]).strip().lower()
@@ -1123,8 +1560,15 @@ class SolidWorksExecutor:
             ray_rad = mm_to_m(p.get("ray_radius_mm", 1.0))
             type_wanted = int(p.get("type_wanted", 2))
             align = int(p.get("alignment", 0))
+            flip = bool(p.get("reverse", p.get("flip", False)))
             dist_m = mm_to_m(p.get("distance_mm", 0.0))
+            min_m = mm_to_m(p.get("min_mm", 0.0))
+            max_m = mm_to_m(p.get("max_mm", 0.0))
             ang_rad = deg_to_rad(p.get("angle_deg", 0.0))
+            min_ang = deg_to_rad(p.get("min_angle_deg", 0.0))
+            max_ang = deg_to_rad(p.get("max_angle_deg", 0.0))
+            g_a = float(p.get("ratio_num", p.get("gear_ratio_a", 1.0)))
+            g_b = float(p.get("ratio_den", p.get("gear_ratio_b", 1.0)))
             preview = {
                 "mate_type": mname,
                 "mate_type_id": mtype_id,
@@ -1141,10 +1585,170 @@ class SolidWorksExecutor:
                 raise RuntimeError(f"SelectByRay failed to pick both entities (hit1={hit1}, hit2={hit2}).")
             if hasattr(doc, "_oleobj_"):
                 v_err = _byref_i4(doc, 0)
-                doc.AddMate5(mtype_id, align, False, dist_m, 0.0, 0.0, 1.0, 1.0, ang_rad, 0.0, 0.0, False, False, 0, v_err)
+                doc.AddMate5(mtype_id, align, flip, dist_m, min_m, max_m, g_a, g_b, ang_rad, min_ang, max_ang, False, False, 0, v_err)
             else:
-                doc.AddMate5(mtype_id, align, False, dist_m, 0.0, 0.0, 1.0, 1.0, ang_rad, 0.0, 0.0, False, False, 0)
+                doc.AddMate5(mtype_id, align, flip, dist_m, min_m, max_m, g_a, g_b, ang_rad, min_ang, max_ang, False, False, 0)
             return {"mate_added": mname, "mate_type_id": mtype_id, "hit1": hit1, "hit2": hit2}, preview
+
+        # --- Dimensions & Material (M2 / M5 Readiness) ---
+        if action_key == "list_dimensions":
+            dims_out: list[dict[str, Any]] = []
+            seen_names: set[str] = set()
+
+            def _scan_feat_dims(feat_obj: Any, owner_name: str) -> None:
+                if feat_obj is None or not hasattr(feat_obj, "GetFirstDisplayDimension"):
+                    return
+                disp = feat_obj.GetFirstDisplayDimension()
+                while disp is not None:
+                    dim_obj = _call_or_attr(disp, "GetDimension2") if callable(getattr(disp, "GetDimension2", None)) else disp.GetDimension2(0)
+                    if dim_obj is not None:
+                        full_name = str(_call_or_attr(dim_obj, "FullName") if hasattr(dim_obj, "FullName") else _call_or_attr(dim_obj, "Name"))
+                        short_name = str(_call_or_attr(dim_obj, "Name")) if hasattr(dim_obj, "Name") else full_name
+                        if full_name not in seen_names:
+                            seen_names.add(full_name)
+                            dim_type = int(_call_or_attr(dim_obj, "GetType")) if hasattr(dim_obj, "GetType") else 2
+                            sys_val = float(_call_or_attr(dim_obj, "SystemValue")) if hasattr(dim_obj, "SystemValue") else 0.0
+                            is_angular = dim_type == 1  # swAngularDimension = 1
+                            val_user = round(math.degrees(sys_val), 6) if is_angular else round(sys_val * 1000.0, 6)
+                            dims_out.append(
+                                {
+                                    "full_name": full_name,
+                                    "name": short_name,
+                                    "feature": owner_name,
+                                    "unit": "deg" if is_angular else "mm",
+                                    "value": val_user,
+                                    "system_value": sys_val,
+                                    "dimension_type": dim_type,
+                                }
+                            )
+                    disp = feat_obj.GetNextDisplayDimension(disp) if hasattr(feat_obj, "GetNextDisplayDimension") else None
+
+            feat = _call_or_attr(doc, "FirstFeature") if hasattr(doc, "FirstFeature") else None
+            while feat is not None:
+                fname = str(_call_or_attr(feat, "Name")) if hasattr(feat, "Name") else ""
+                _scan_feat_dims(feat, fname)
+                sub = _call_or_attr(feat, "GetFirstSubFeature") if hasattr(feat, "GetFirstSubFeature") else None
+                while sub is not None:
+                    sname = str(_call_or_attr(sub, "Name")) if hasattr(sub, "Name") else fname
+                    _scan_feat_dims(sub, sname)
+                    sub = _call_or_attr(sub, "GetNextSubFeature") if hasattr(sub, "GetNextSubFeature") else None
+                feat = _call_or_attr(feat, "GetNextFeature") if hasattr(feat, "GetNextFeature") else None
+
+            return {"count": len(dims_out), "dimensions": dims_out}, preview
+
+        if action_key == "set_dimension":
+            dim_name = str(p.get("name") or p.get("dimension_name") or "").strip()
+            if not dim_name:
+                raise KeyError("name")
+            dim_obj = doc.Parameter(dim_name) if hasattr(doc, "Parameter") else None
+            if dim_obj is None and hasattr(doc, "FirstFeature"):
+                feat = _call_or_attr(doc, "FirstFeature")
+                while feat is not None and dim_obj is None:
+                    for candidate in (feat,):
+                        disp = candidate.GetFirstDisplayDimension() if hasattr(candidate, "GetFirstDisplayDimension") else None
+                        while disp is not None:
+                            d = disp.GetDimension2(0)
+                            if d is not None:
+                                fn = str(_call_or_attr(d, "FullName") if hasattr(d, "FullName") else "")
+                                sn = str(_call_or_attr(d, "Name") if hasattr(d, "Name") else "")
+                                if dim_name.lower() in (fn.lower(), sn.lower()):
+                                    dim_obj = d
+                                    break
+                            disp = candidate.GetNextDisplayDimension(disp)
+                    if dim_obj is not None:
+                        break
+                    sub = _call_or_attr(feat, "GetFirstSubFeature") if hasattr(feat, "GetFirstSubFeature") else None
+                    while sub is not None and dim_obj is None:
+                        disp = sub.GetFirstDisplayDimension() if hasattr(sub, "GetFirstDisplayDimension") else None
+                        while disp is not None:
+                            d = disp.GetDimension2(0)
+                            if d is not None:
+                                fn = str(_call_or_attr(d, "FullName") if hasattr(d, "FullName") else "")
+                                sn = str(_call_or_attr(d, "Name") if hasattr(d, "Name") else "")
+                                if dim_name.lower() in (fn.lower(), sn.lower()):
+                                    dim_obj = d
+                                    break
+                            disp = sub.GetNextDisplayDimension(disp)
+                        sub = _call_or_attr(sub, "GetNextSubFeature") if hasattr(sub, "GetNextSubFeature") else None
+                    feat = _call_or_attr(feat, "GetNextFeature") if hasattr(feat, "GetNextFeature") else None
+            if dim_obj is None:
+                raise KeyError(f"Dimension '{dim_name}' not found on active document.")
+
+            dim_type = int(_call_or_attr(dim_obj, "GetType")) if hasattr(dim_obj, "GetType") else 2
+            is_angular = dim_type == 1 or ("value_deg" in p) or (str(p.get("unit", "")).lower() == "deg")
+            old_sys = float(_call_or_attr(dim_obj, "SystemValue")) if hasattr(dim_obj, "SystemValue") else 0.0
+            old_user = math.degrees(old_sys) if is_angular else old_sys * 1000.0
+            if "value_deg" in p:
+                new_user = float(p["value_deg"])
+                new_sys = deg_to_rad(new_user)
+                unit_lbl = "deg"
+            elif "value_mm" in p:
+                new_user = float(p["value_mm"])
+                new_sys = mm_to_m(new_user)
+                unit_lbl = "mm"
+            elif "value" in p:
+                new_user = float(p["value"])
+                new_sys = deg_to_rad(new_user) if is_angular else mm_to_m(new_user)
+                unit_lbl = "deg" if is_angular else "mm"
+            else:
+                raise KeyError("value_mm, value_deg, or value")
+
+            preview = {"dimension_name": dim_name, "new_system_value": new_sys, "unit": unit_lbl}
+            dim_obj.SetSystemValue3(new_sys, 1, None)
+            rebuilt = bool(doc.ForceRebuild3(False)) if hasattr(doc, "ForceRebuild3") else True
+            full_name = str(_call_or_attr(dim_obj, "FullName") if hasattr(dim_obj, "FullName") else dim_name)
+            return {
+                "dimension_name": full_name,
+                "unit": unit_lbl,
+                "old_value": round(old_user, 6),
+                "new_value": round(new_user, 6),
+                "rebuilt": rebuilt,
+            }, preview
+
+        if action_key == "set_material":
+            mat_name = str(p.get("material_name") or p.get("material") or "").strip()
+            if not mat_name:
+                raise KeyError("material_name")
+            db_name = str(p.get("database") or "")
+            cfg_name = str(p.get("config_name") or "")
+            preview = {"material_name": mat_name, "database": db_name, "config_name": cfg_name}
+            doc.SetMaterialPropertyName2(cfg_name, db_name, mat_name)
+            if hasattr(doc, "ForceRebuild3"):
+                doc.ForceRebuild3(False)
+            applied_name = mat_name
+            applied_db = db_name
+            if hasattr(doc, "GetMaterialPropertyName2"):
+                try:
+                    res_mat = doc.GetMaterialPropertyName2(cfg_name)
+                    if isinstance(res_mat, tuple):
+                        applied_name = str(res_mat[0] or mat_name)
+                        applied_db = str(res_mat[1] or db_name)
+                except Exception:
+                    pass
+
+            mass_props: dict[str, Any] = {}
+            ext = _call_or_attr(doc, "Extension")
+            if ext is not None and hasattr(ext, "CreateMassProperty"):
+                mp = ext.CreateMassProperty()
+                if mp is not None:
+                    vol_m3 = float(_call_or_attr(mp, "Volume") or 0.0)
+                    area_m2 = float(_call_or_attr(mp, "SurfaceArea") or 0.0)
+                    mass_kg = float(_call_or_attr(mp, "Mass") or 0.0)
+                    density = float(_call_or_attr(mp, "Density") or 0.0)
+                    com = list(_call_or_attr(mp, "CenterOfMass") or ())
+                    mass_props = {
+                        "density_kg_m3": round(density, 3),
+                        "mass_g": round(mass_kg * 1000.0, 4),
+                        "volume_mm3": round(vol_m3 * 1e9, 4),
+                        "surface_area_mm2": round(area_m2 * 1e6, 4),
+                        "center_of_mass_mm": [round(float(v) * 1000.0, 4) for v in com[:3]] if len(com) >= 3 else None,
+                    }
+            return {
+                "material_name": applied_name,
+                "database": applied_db,
+                "config_name": cfg_name,
+                "mass_properties": mass_props,
+            }, preview
 
         if action_key == "check_interference":
             if hasattr(doc, "ResolveAllLightWeightComponents"):

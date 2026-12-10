@@ -524,6 +524,13 @@ def _dual_gate_protocol() -> dict[str, Any]:
             "deterministically via add_mate_by_entity_name (including standard planes like 'Right Plane@MicBody-1') "
             "instead of fragile post-insertion ray-selection retry loops."
         ),
+        "mandatory_subassembly_decomposition": (
+            "Any complex assembly (>8 parts or multi-subsystem mechanisms such as chassis + drive + moving linkages) "
+            "MUST be decomposed into modular sub-assemblies (e.g., rigid chassis sub-assembly, drive sub-assembly, "
+            "articulating linkage sub-assembly), verified individually (visual + GetWhatsWrong == 0), then assembled "
+            "at the top level using execute_solidworks_batch, Transform2 reference poses (transform_matrix / rotation_deg), "
+            "and set_component_solving(flexible=True) for moving/articulating sub-assemblies."
+        ),
         "recommended_named_faces": ["PivotBore", "SeatingFace", "SpigotFace", "CounterboreSeat", "ShoulderFace"],
         "dual_score_acceptance_gate": {
             "mechanical_gate": [
@@ -559,6 +566,7 @@ def _seed_playbooks() -> list[tuple[str, str, list[str], dict[str, Any]]]:
             "5. DATUM-FIRST & 100% FULLY DEFINED SKETCHES (GetConstrainedStatus == 3): Align vertical parts on 'Top Plane', center around Origin (0,0,0), set sk.AddToDB = false before constraints/dims, assert constrained_status == 3, and apply HoleWizard5 & create_thread before silent FeatureFillet3 / InsertFeatureChamfer.",
             "6. PROCESS-AWARE MANUFACTURABILITY POLICY: Do NOT assume FDM 3D printing unless specified by the user; when a process (FDM, SLA, CNC, sheet_metal) IS specified, apply only that process's DFM rules (audit_step_file(..., manufacturing_process=...)), explicitly flag incompatible parts, and ALWAYS fail closed on BREP-001 non-watertight solids.",
             "7. DUAL-SCORE ACCEPTANCE GATE: An assembly is NEVER complete until BOTH gates pass: (a) Mechanical/STEP audit with 0 RED findings, real threaded fasteners, true moving DOFs, 0 mate errors, and 0 What's Wrong; AND (b) Visual silhouette comparison against any reference image via capture_solidworks_visual plus capture_section_view and capture_exploded_view inspection.",
+            "8. MANDATORY SUB-ASSEMBLY DECOMPOSITION (>8 PARTS OR MULTI-SUBSYSTEM): Any complex assembly (>8 parts or multi-subsystem mechanisms like chassis + drive + moving linkages) MUST be decomposed into modular sub-assemblies (e.g., rigid chassis sub-assembly, drive sub-assembly, articulating linkage sub-assembly), verified individually (visual + GetWhatsWrong == 0), then assembled at the top level using execute_solidworks_batch, Transform2 reference poses (transform_matrix / rotation_deg), and set_component_solving(flexible=True) for moving sub-assemblies.",
         ],
     }
     return [(sw_playbook["playbook_id"], sw_playbook["title"], sw_playbook["keywords"], sw_playbook)]

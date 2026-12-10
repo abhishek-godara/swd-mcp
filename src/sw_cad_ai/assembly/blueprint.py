@@ -70,6 +70,9 @@ class AssemblyBlueprint(BaseModel):
     cross_part_propagation_map: dict[str, list[str]] = Field(default_factory=dict)
     mate_contracts: list[MateContract] = Field(default_factory=list)
     topological_build_order: list[BuildOrderStep] = Field(default_factory=list)
+    subassembly_rule_enforced: bool = False
+    subassembly_policy: str = ""
+    subassembly_decomposition_plan: list[dict[str, Any]] = Field(default_factory=list)
     assumptions_log: list[str] = Field(default_factory=list)
     rag_citations: list[dict[str, Any]] = Field(default_factory=list)
 
@@ -722,6 +725,36 @@ def plan_assembly_blueprint(
     custom_bom = [b for b in bom if b.category == "custom"]
     cots_bom = [b for b in bom if b.category == "cots_hardware"]
     subsystems = list(dict.fromkeys(b.subsystem for b in bom))
+    total_part_instances = sum(max(1, b.quantity) for b in bom)
+    subassembly_rule_enforced = total_part_instances > 8 or len(subsystems) >= 2
+    subassembly_policy = ""
+    subassembly_decomposition_plan: list[dict[str, Any]] = []
+    if subassembly_rule_enforced:
+        subassembly_policy = (
+            "MANDATORY SUB-ASSEMBLY DECOMPOSITION (>8 parts or multi-subsystem mechanism): "
+            "Build & verify each modular sub-assembly individually (capture_solidworks_visual + GetWhatsWrong == 0), "
+            "then assemble at top level using execute_solidworks_batch, Transform2 reference poses (transform_matrix / "
+            "rotation_deg), and set_component_solving(flexible=True) for moving/articulating sub-assemblies."
+        )
+        kinematic_hints = ("linkage", "scissor", "seat", "wing", "drive", "gear", "stage", "flap", "arm", "output")
+        for idx_s, sub in enumerate(subsystems, start=1):
+            sub_items = [b for b in bom if b.subsystem == sub]
+            is_moving = any(tok in sub.lower() for tok in kinematic_hints) and not any(b.grounded for b in sub_items)
+            subassembly_decomposition_plan.append(
+                {
+                    "subassembly_name": f"{sub}_SubAsm",
+                    "order": idx_s,
+                    "subsystem": sub,
+                    "part_ids": [b.part_id for b in sub_items],
+                    "instance_count": sum(max(1, b.quantity) for b in sub_items),
+                    "solving_mode": "flexible" if is_moving else "rigid",
+                    "top_level_action": (
+                        "Insert pre-oriented via Transform2 (execute_solidworks_batch), mate deterministically, "
+                        + ("then call set_component_solving(flexible=True)." if is_moving else "keep rigid.")
+                    ),
+                    "verification_gate": "capture_solidworks_visual + GetWhatsWrong == 0 before top-level insertion",
+                }
+            )
 
     owns_store = store is None
     active_store = store or KnowledgeStore(db_path=":memory:")
@@ -760,6 +793,9 @@ def plan_assembly_blueprint(
         cross_part_propagation_map=prop_map,
         mate_contracts=contracts,
         topological_build_order=build_order,
+        subassembly_rule_enforced=subassembly_rule_enforced,
+        subassembly_policy=subassembly_policy,
+        subassembly_decomposition_plan=subassembly_decomposition_plan,
         assumptions_log=assumptions,
         rag_citations=citations,
     )

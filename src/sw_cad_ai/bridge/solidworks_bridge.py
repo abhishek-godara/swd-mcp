@@ -87,7 +87,11 @@ class AssemblyComponentInfo(BaseModel):
     name: str
     suppressed: bool = False
     fixed: bool = False
+    solving: str | None = None
     doc_title: str | None = None
+    transform_matrix: list[float] | None = None
+    position_mm: list[float] | None = None
+    rotation_matrix: list[list[float]] | None = None
 
 
 class AssemblyMateInfo(BaseModel):
@@ -164,7 +168,7 @@ def _default_connect_com(
         return win32com.client.GetActiveObject("SldWorks.Application")
     except Exception as exc:
         if _is_rot_unavailable_error(exc):
-            return win32com.client.Dispatch("SldWorks.Application")
+            raise RuntimeError("COM ROT unavailable; refusing Dispatch to prevent duplicate SLDWORKS.exe. Use DotNetBridge at http://127.0.0.1:8788/run-python.") from exc
         raise
 
 
@@ -530,6 +534,37 @@ class SolidWorksBridge:
                 cname = str(_call_or_attr(comp, "Name2") if hasattr(comp, "Name2") else _call_or_attr(comp, "Name"))
                 suppressed = bool(_call_or_attr(comp, "IsSuppressed")) if hasattr(comp, "IsSuppressed") else False
                 fixed = bool(_call_or_attr(comp, "IsFixed")) if hasattr(comp, "IsFixed") else False
+                solving: str | None = None
+                if hasattr(comp, "Solving"):
+                    try:
+                        sol_val = int(_call_or_attr(comp, "Solving"))
+                        solving = "flexible" if sol_val == 1 else "rigid"
+                    except Exception:
+                        solving = None
+
+                transform_matrix: list[float] | None = None
+                position_mm: list[float] | None = None
+                rotation_matrix: list[list[float]] | None = None
+                try:
+                    xf = _call_or_attr(comp, "Transform2") if hasattr(comp, "Transform2") else None
+                    arr_raw = _call_or_attr(xf, "ArrayData") if xf is not None and hasattr(xf, "ArrayData") else None
+                    if arr_raw is not None:
+                        arr = [float(v) for v in list(arr_raw)]
+                        if len(arr) >= 16:
+                            transform_matrix = [round(v, 9) for v in arr[:16]]
+                            position_mm = [
+                                round(arr[9] * 1000.0, 4),
+                                round(arr[10] * 1000.0, 4),
+                                round(arr[11] * 1000.0, 4),
+                            ]
+                            rotation_matrix = [
+                                [round(arr[0], 9), round(arr[3], 9), round(arr[6], 9)],
+                                [round(arr[1], 9), round(arr[4], 9), round(arr[7], 9)],
+                                [round(arr[2], 9), round(arr[5], 9), round(arr[8], 9)],
+                            ]
+                except Exception:
+                    pass
+
                 doc_title: str | None = None
                 try:
                     c_doc = _call_or_attr(comp, "GetModelDoc2") if hasattr(comp, "GetModelDoc2") else None
@@ -542,7 +577,11 @@ class SolidWorksBridge:
                         name=cname,
                         suppressed=suppressed,
                         fixed=fixed,
+                        solving=solving,
                         doc_title=doc_title,
+                        transform_matrix=transform_matrix,
+                        position_mm=position_mm,
+                        rotation_matrix=rotation_matrix,
                     )
                 )
 

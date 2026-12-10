@@ -1,4 +1,4 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 18 swd-mcp engineering tools & mentor prompt."""
+"""MCPServer (mcp 2.x) stdio server exposing the 19 swd-mcp engineering tools & mentor prompt."""
 
 import os
 from pathlib import Path
@@ -69,7 +69,7 @@ def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
 
 
 def create_server() -> MCPServer:
-    """Create and configure the swd-mcp MCPServer with 18 tools and mentor prompt."""
+    """Create and configure the swd-mcp MCPServer with 19 tools and mentor prompt."""
     mcp = MCPServer("swd-mcp")
 
     @mcp.tool()
@@ -476,6 +476,25 @@ def create_server() -> MCPServer:
         return res.model_dump()
 
     @mcp.tool()
+    def execute_solidworks_batch(
+        actions: list[dict[str, Any]],
+        stop_on_error: bool = True,
+        rollback_on_error: bool = True,
+        backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Execute a batch of SolidWorks COM actions sequentially in one MCP call, returning per-step results & GetWhatsWrong."""
+        active_backend = _resolve_mcp_backend(backend)
+        res = SolidWorksExecutor(backend=active_backend).execute_batch_report(
+            actions=actions,
+            stop_on_error=stop_on_error,
+            rollback_on_error=rollback_on_error,
+            backend=active_backend,
+            target_pid=target_pid,
+        )
+        return res.model_dump()
+
+    @mcp.tool()
     def capture_solidworks_visual(
         output_dir: str,
         views: list[str] | None = None,
@@ -572,8 +591,12 @@ def create_server() -> MCPServer:
             "While building each part alone, tag functional mating interfaces (`PivotBore`, `SeatingFace`, `SpigotFace`, `CounterboreSeat`) via "
             "`name_face_by_ray`, enforce `GetConstrainedStatus == 3`, and mate deterministically via `add_mate_by_entity_name` "
             "(also supporting standard planes like `'Right Plane@MicBody-1'`) instead of ray-selection retry loops.\n"
-            "3. BIND VISIBLE SOLIDWORKS & EXECUTE LIVE: Reuse the user's open SolidWorks window (`bound_pid` / `bound_hwnd`); "
-            "NEVER spawn hidden background duplicates (`allow_spawn=False`). Run `execute_solidworks_action` with `rollback_on_error=True`.\n"
+            "3. BIND VISIBLE SOLIDWORKS & EXECUTE LIVE (SUB-ASSEMBLY DECOMPOSITION RULE): Reuse the user's open SolidWorks window (`bound_pid` / `bound_hwnd`); "
+            "NEVER spawn hidden background duplicates (`allow_spawn=False`). Run `execute_solidworks_action` or `execute_solidworks_batch` with `rollback_on_error=True`.\n"
+            "   - MANDATORY SUB-ASSEMBLY DECOMPOSITION (>8 PARTS OR MULTI-SUBSYSTEM): Any complex assembly (>8 parts or multi-subsystem mechanisms like chassis + drive + moving linkages) "
+            "MUST be decomposed into modular sub-assemblies (e.g., rigid chassis sub-assembly, drive sub-assembly, articulating linkage sub-assembly), verified individually "
+            "(visual + `GetWhatsWrong == 0`), then assembled at the top level using `execute_solidworks_batch`, `Transform2` reference poses (`inspect_assembly_transforms` / `transform_matrix` / `rotation_deg` in `add_component`), "
+            "and `set_component_solving(flexible=True)` for moving sub-assemblies.\n"
             "4. DUAL-SCORE ACCEPTANCE GATE (VISUAL + SECTION + EXPLODED + STEP): Do NOT finish until BOTH pass: "
             "(a) Visual Gate — `capture_solidworks_visual` silhouette/detail comparison against reference image + "
             "`capture_section_view` + `capture_exploded_view`; (b) Mechanical Gate — `audit_step_file` (pass explicit "

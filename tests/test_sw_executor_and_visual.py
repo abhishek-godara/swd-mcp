@@ -317,11 +317,12 @@ def test_capture_solidworks_visual_multi_view_and_mass_props(tmp_path: Path) -> 
 def test_mcp_server_exposes_16_tools_and_v050_endpoints(tmp_path: Path) -> None:
     server = create_server()
     tools = asyncio.run(server.list_tools())
-    assert len(tools) == 18
+    assert len(tools) == 19
     tool_names = {t.name for t in tools}
     assert {
         "discover_solidworks_actions",
         "execute_solidworks_action",
+        "execute_solidworks_batch",
         "capture_solidworks_visual",
     }.issubset(tool_names)
 

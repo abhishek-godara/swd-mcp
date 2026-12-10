@@ -27,6 +27,7 @@ from sw_cad_ai.bridge.sw_catalog import (
     discover_solidworks_actions,
 )
 from sw_cad_ai.bridge.sw_executor import (
+    BatchExecutionResult,
     ExecutionResult,
     ExecutionStatus,
     SolidWorksExecutor,
@@ -44,6 +45,7 @@ __all__ = [
     "ALL_WORKBENCHES",
     "AssemblyComponentInfo",
     "AssemblyMateInfo",
+    "BatchExecutionResult",
     "BridgeBackend",
     "BridgeStatus",
     "CapturedView",
