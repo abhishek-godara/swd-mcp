@@ -175,6 +175,11 @@ def _default_connect_com(
 def _call_or_attr(obj: Any, attr_name: str) -> Any:
     """Handle pywin32 dynamic dispatch zero-arg property-vs-method ambiguity."""
     val = getattr(obj, attr_name)
+    # pywin32 CDispatch / DispatchBaseClass instances define __call__ for COM
+    # DISPID_VALUE (default property), so callable(val) is True for every COM
+    # object returned by a property (ActiveDoc, Extension, SketchManager, etc.).
+    if "_oleobj_" in getattr(val, "__dict__", {}):
+        return val
     return val() if callable(val) else val
 
 

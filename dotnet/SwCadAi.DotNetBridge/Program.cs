@@ -41,8 +41,17 @@ public static class Program
             listener.Stop();
         };
 
-        string queueDir = @"D:\swd-mcp\bridge_queue";
-        Directory.CreateDirectory(queueDir);
+        string queueDir = Environment.GetEnvironmentVariable("SW_BRIDGE_QUEUE_DIR")
+            ?? Path.Combine(Directory.GetCurrentDirectory(), "bridge_queue");
+        try
+        {
+            Directory.CreateDirectory(queueDir);
+        }
+        catch
+        {
+            queueDir = Path.Combine(Path.GetTempPath(), "swd_bridge_queue");
+            Directory.CreateDirectory(queueDir);
+        }
         _ = Task.Run(async () =>
         {
             while (!cts.IsCancellationRequested)
@@ -106,7 +115,7 @@ public static class Program
             : null;
         string workingDir = root.TryGetProperty("working_dir", out var wdEl) && wdEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(wdEl.GetString())
             ? wdEl.GetString()!
-            : @"D:\btp-ai";
+            : (Directory.Exists(@"D:\btp-ai") ? @"D:\btp-ai" : Directory.GetCurrentDirectory());
         int timeoutSec = root.TryGetProperty("timeout_sec", out var tEl) && tEl.ValueKind == JsonValueKind.Number
             ? Math.Clamp(tEl.GetInt32(), 5, 300)
             : 90;
@@ -149,7 +158,7 @@ public static class Program
             {
                 FileName = "python",
                 Arguments = $"\"{targetScript}\"",
-                WorkingDirectory = Directory.Exists(workingDir) ? workingDir : @"D:\btp-ai",
+                WorkingDirectory = Directory.Exists(workingDir) ? workingDir : Directory.GetCurrentDirectory(),
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,

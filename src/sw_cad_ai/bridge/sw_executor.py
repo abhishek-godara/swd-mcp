@@ -72,6 +72,7 @@ _READ_ONLY_OR_VIEW_ACTIONS = {
     "list_dimensions",
     "inspect_assembly_transforms",
     "check_interference",
+    "get_mass_properties",
     "set_view",
     "zoom_to_fit",
     "graphics_redraw",
@@ -1774,6 +1775,14 @@ class SolidWorksExecutor:
             else:
                 doc.UnfixComponent()
             return {"component_name": cname, "fixed": fixed}, preview
+
+        if action_key == "get_mass_properties":
+            from sw_cad_ai.bridge.sw_visual import _read_mass_and_bounds
+
+            density = float(p.get("density_kg_m3", 2700.0))
+            summary = _read_mass_and_bounds(doc, density_kg_m3=density)
+            preview = {"density_kg_m3": density}
+            return summary.model_dump(), preview
 
         # --- View Control ---
         if action_key == "set_view":

@@ -1,4 +1,4 @@
-"""End-to-end tests for the fail-closed SolidWorks bridge and 5 MCP tools."""
+﻿"""End-to-end tests for the fail-closed SolidWorks bridge and 5 MCP tools."""
 
 import asyncio
 import json
@@ -357,3 +357,45 @@ def test_default_connect_com_rot_fallback_and_fail_closed(monkeypatch: pytest.Mo
     assert unavail.connected is False
     assert unavail.whats_wrong_count is None
     assert dispatch_calls_non_rot == []
+
+
+def test_call_or_attr_does_not_invoke_pywin32_com_dispatch_objects() -> None:
+    from sw_cad_ai.bridge.solidworks_bridge import _call_or_attr
+
+    class FakeCDispatch:
+        def __init__(self, **attrs) -> None:
+            self.__dict__["_oleobj_"] = object()
+            for k, v in attrs.items():
+                setattr(self, k, v)
+
+        def __call__(self, *args, **kwargs):
+            raise RuntimeError("(-2147352573, 'Member not found.', None, None)")
+
+    fake_ext = FakeCDispatch(GetWhatsWrong=lambda: ([], [], []))
+    fake_cfg = FakeCDispatch(Name="Default")
+    fake_cfg_mgr = FakeCDispatch(ActiveConfiguration=fake_cfg)
+    fake_doc = FakeCDispatch(
+        GetTitle=lambda: "Part1",
+        GetPathName=lambda: "",
+        GetType=lambda: 1,
+        LengthUnit=0,
+        ConfigurationManager=fake_cfg_mgr,
+        Extension=fake_ext,
+    )
+    fake_app = FakeCDispatch(ActiveDoc=fake_doc)
+
+    assert _call_or_attr(fake_app, "ActiveDoc") is fake_doc
+    assert _call_or_attr(fake_doc, "Extension") is fake_ext
+    assert _call_or_attr(fake_doc, "GetTitle") == "Part1"
+
+    # Drop _oleobj_ on fake_ext only so _read_whats_wrong uses the non-VARIANT mock branch
+    fake_doc.Extension = SimpleNamespace(GetWhatsWrong=lambda: ([], [], []))
+    bridge = SolidWorksBridge(
+        process_checker=lambda: True,
+        com_connector=lambda: fake_app,
+    )
+    insp = bridge.inspect_active_document()
+    assert insp.status == BridgeStatus.OK
+    assert insp.title == "Part1"
+    assert insp.doc_type == "PART"
+    assert insp.whats_wrong_count == 0

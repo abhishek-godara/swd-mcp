@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Stop swd_http_supervisor.py, control_plane_agent.py, and any active screen curtain.
+    Stop SwCadAi.DotNetBridge.exe, swd_http_supervisor.py, control_plane_agent.py, and any active screen curtain.
 #>
 $ErrorActionPreference = "SilentlyContinue"
 
@@ -15,12 +15,17 @@ if (Test-Path $CurtainLock) {
 
 if (Test-Path $PidFile) {
     $PidData = Get-Content -Path $PidFile -Raw | ConvertFrom-Json
-    foreach ($PIdVal in @($PidData.swd_supervisor_pid, $PidData.control_plane_pid)) {
+    foreach ($PIdVal in @($PidData.dotnet_bridge_pid, $PidData.swd_supervisor_pid, $PidData.control_plane_pid)) {
         if ($PIdVal) {
             Stop-Process -Id $PIdVal -Force -ErrorAction SilentlyContinue
         }
     }
     Remove-Item -Path $PidFile -Force
+}
+
+# Clean up any remaining SwCadAi.DotNetBridge sidecar processes
+Get-Process -Name "SwCadAi.DotNetBridge" -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
 }
 
 # Clean up any remaining worker python processes matching kit scripts

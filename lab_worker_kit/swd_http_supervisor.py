@@ -194,7 +194,58 @@ class ComHealthWatchdog:
             self._stop_event.wait(self.poll_interval_sec)
 
 
-def _build_worker_asgi_app(com_watchdog: ComHealthWatchdog):
+
+
+def _probe_dotnet_sidecar(base_url: str, timeout_sec: float = 1.5) -> bool:
+    """Return True if the local SwCadAi.DotNetBridge HTTP /health endpoint responds."""
+    import urllib.request
+
+    url = f"{base_url.rstrip('/')}/health"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout_sec) as resp:
+            return 200 <= int(resp.status) < 300
+    except Exception:
+        return False
+
+
+def _ensure_dotnet_sidecar() -> dict[str, Any]:
+    """Ensure SwCadAi.DotNetBridge.exe is running on localhost when available."""
+    base_url = os.environ.get("SW_CAD_AI_DOTNET_URL", "http://127.0.0.1:8788").rstrip("/")
+    if _probe_dotnet_sidecar(base_url):
+        if not os.environ.get("SW_CAD_AI_BACKEND"):
+            os.environ["SW_CAD_AI_BACKEND"] = "dotnet"
+        return {"healthy": True, "url": base_url, "started": False, "backend": os.environ.get("SW_CAD_AI_BACKEND", "python")}
+
+    exe = REPO_ROOT / "dotnet" / "SwCadAi.DotNetBridge" / "bin" / "Release" / "net8.0-windows" / "SwCadAi.DotNetBridge.exe"
+    if not exe.is_file():
+        return {"healthy": False, "url": base_url, "started": False, "detail": f"binary_not_found: {exe}", "backend": os.environ.get("SW_CAD_AI_BACKEND", "python")}
+
+    try:
+        logs_dir = ensure_logs_dir()
+        out_fh = (logs_dir / "dotnet_bridge.out.log").open("a", encoding="utf-8")
+        err_fh = (logs_dir / "dotnet_bridge.err.log").open("a", encoding="utf-8")
+        creation_flags = 0x00000008 | 0x00000200 if sys.platform == "win32" else 0
+        proc = subprocess.Popen(
+            [str(exe), f"{base_url}/"],
+            cwd=str(REPO_ROOT),
+            stdout=out_fh,
+            stderr=err_fh,
+            creationflags=creation_flags,
+        )
+        for _ in range(25):
+            if _probe_dotnet_sidecar(base_url, timeout_sec=0.5):
+                if not os.environ.get("SW_CAD_AI_BACKEND"):
+                    os.environ["SW_CAD_AI_BACKEND"] = "dotnet"
+                logger.info("Started SwCadAi.DotNetBridge sidecar (PID=%d) at %s", proc.pid, base_url)
+                return {"healthy": True, "url": base_url, "started": True, "pid": proc.pid, "backend": os.environ.get("SW_CAD_AI_BACKEND", "python")}
+            time.sleep(0.2)
+        return {"healthy": False, "url": base_url, "started": True, "pid": proc.pid, "detail": "sidecar_health_timeout", "backend": os.environ.get("SW_CAD_AI_BACKEND", "python")}
+    except Exception as exc:
+        logger.warning("Failed to auto-start SwCadAi.DotNetBridge: %s", exc)
+        return {"healthy": False, "url": base_url, "started": False, "detail": str(exc), "backend": os.environ.get("SW_CAD_AI_BACKEND", "python")}
+
+
+def _build_worker_asgi_app(com_watchdog: ComHealthWatchdog, dotnet_status: dict[str, Any] | None = None):
     """Build the authenticated Starlette ASGI app wrapping swd-mcp Streamable HTTP."""
     from mcp.server.transport_security import TransportSecuritySettings
     from starlette.applications import Starlette
@@ -227,6 +278,8 @@ def _build_worker_asgi_app(com_watchdog: ComHealthWatchdog):
                 "service": "swd-mcp-worker",
                 "worker_name": os.environ.get("WORKER_NAME", "sw-lab-1"),
                 "com": com_watchdog.last_status,
+                "dotnet_sidecar": dotnet_status or {},
+                "default_backend": os.environ.get("SW_CAD_AI_BACKEND", "python"),
             }
         )
 
@@ -268,8 +321,10 @@ def run_worker(host: str, port: int) -> int:
     com_wd = ComHealthWatchdog()
     com_wd.start()
     sw_apply_silent_com_defaults()
+    dotnet_status = _ensure_dotnet_sidecar()
+    logger.info("DotNet sidecar status: %s", dotnet_status)
 
-    app = _build_worker_asgi_app(com_wd)
+    app = _build_worker_asgi_app(com_wd, dotnet_status=dotnet_status)
     try:
         uvicorn.run(app, host=host, port=port, log_level="info")
     finally:
