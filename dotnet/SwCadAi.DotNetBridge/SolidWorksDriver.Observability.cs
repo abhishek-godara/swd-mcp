@@ -704,7 +704,7 @@ public sealed partial class SolidWorksDriver
                                 ["type"] = t,
                                 ["constrained_status_code"] = st,
                                 ["constrained_status"] = Enum.GetName(typeof(swConstrainedStatus_e), st) ?? st.ToString(),
-                                ["segment_count"] = s.GetSketchSegmentCount(),
+                                ["segment_count"] = (s.GetSketchSegments() as object[])?.Length ?? 0,
                             });
                         }
                         f = f.GetNextFeature() as IFeature;
@@ -805,14 +805,14 @@ public sealed partial class SolidWorksDriver
             var relations = new List<string>();
             try
             {
-                if (sketch.RelationManager?.GetRelations((int)swSketchRelationFilterTypes_e.swAll) is object[] rels)
+                if (sketch.RelationManager?.GetRelations(0) is object[] rels)
                 {
                     foreach (object? ro in rels)
                     {
                         if (ro is ISketchRelation rel)
                         {
                             int rt = rel.GetRelationType();
-                            relations.Add(Enum.GetName(typeof(swSketchRelationType_e), rt) ?? rt.ToString());
+                            relations.Add(Enum.GetName(typeof(swConstraintType_e), rt) ?? rt.ToString());
                         }
                     }
                 }
