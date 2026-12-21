@@ -1251,9 +1251,10 @@ def discover_solidworks_actions(
     for act in candidates:
         score = 0.0
         name_l = act.name.lower()
-        if q_lower == name_l:
+        name_spaced = name_l.replace("_", " ")
+        if q_lower == name_l or q_lower == name_spaced:
             score += 100.0
-        elif q_lower in name_l:
+        elif q_lower in name_l or name_spaced in q_lower:
             score += 40.0
 
         name_toks = set(_TOKEN_RE.findall(name_l))

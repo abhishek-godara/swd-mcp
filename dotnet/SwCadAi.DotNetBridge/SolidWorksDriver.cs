@@ -1218,7 +1218,7 @@ public sealed partial class SolidWorksDriver : IDisposable
             $"Executed '{action}' successfully via .NET COM (PID {_boundPid}).");
     }
 
-    private static Dictionary<string, object?> DispatchDocAction(
+    private Dictionary<string, object?> DispatchDocAction(
         string action,
         ISldWorks swApp,
         IModelDoc2 doc,
@@ -3083,7 +3083,7 @@ public sealed partial class SolidWorksDriver : IDisposable
             }
 
             default:
-                throw new NotSupportedException($"Action '{action}' is not supported in .NET driver.");
+                return ExecuteExtendedActionOnSta(swApp, doc, action, p);
         }
     }
 

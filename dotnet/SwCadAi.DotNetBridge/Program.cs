@@ -348,6 +348,127 @@ public static class Program
                     : null;
                 payload = driver.CaptureVisual(outDir, views, w, h, rho, targetPid);
             }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/commands")
+            {
+                string? q = ctx.Request.QueryString["query"];
+                string? cat = ctx.Request.QueryString["category"];
+                int limit = int.TryParse(ctx.Request.QueryString["limit"], out int parsedL) ? parsedL : 40;
+                payload = driver.DiscoverSwCommands(q, cat, limit);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/run-command")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                int? cmdId = root.TryGetProperty("command_id", out var ciEl) && ciEl.ValueKind == JsonValueKind.Number ? ciEl.GetInt32() : null;
+                string? cmdName = root.TryGetProperty("command_name", out var cnEl) && cnEl.ValueKind == JsonValueKind.String ? cnEl.GetString() : null;
+                string newTitle = root.TryGetProperty("new_title", out var ntEl) && ntEl.ValueKind == JsonValueKind.String ? (ntEl.GetString() ?? "") : "";
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.RunSwCommand(cmdId, cmdName, newTitle, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/uia/pmp")
+            {
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                int maxEl = int.TryParse(ctx.Request.QueryString["max_elements"], out int parsedM) ? parsedM : 120;
+                string? filter = ctx.Request.QueryString["filter"];
+                payload = driver.GetActivePmpState(pid, maxEl, filter);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/uia/action")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string op = root.GetProperty("operation").GetString() ?? "click";
+                string? name = root.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String ? nEl.GetString() : null;
+                string? aid = root.TryGetProperty("automation_id", out var aEl) && aEl.ValueKind == JsonValueKind.String ? aEl.GetString() : null;
+                string? ctype = root.TryGetProperty("control_type", out var ctEl) && ctEl.ValueKind == JsonValueKind.String ? ctEl.GetString() : null;
+                string? val = root.TryGetProperty("value", out var vEl) && vEl.ValueKind == JsonValueKind.String ? vEl.GetString() : null;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.UiaExecuteAction(op, name, aid, ctype, val, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/gui/click")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                int x = root.GetProperty("x").GetInt32();
+                int y = root.GetProperty("y").GetInt32();
+                long? hwnd = root.TryGetProperty("hwnd", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt64() : null;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                string btn = root.TryGetProperty("button", out var bEl) && bEl.ValueKind == JsonValueKind.String ? (bEl.GetString() ?? "left") : "left";
+                bool dbl = root.TryGetProperty("double_click", out var dEl) && dEl.ValueKind == JsonValueKind.True;
+                payload = driver.GuiClickGrounded(x, y, hwnd, targetPid, btn, dbl);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/gui/drag")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                int x1 = root.GetProperty("x1").GetInt32();
+                int y1 = root.GetProperty("y1").GetInt32();
+                int x2 = root.GetProperty("x2").GetInt32();
+                int y2 = root.GetProperty("y2").GetInt32();
+                long? hwnd = root.TryGetProperty("hwnd", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt64() : null;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                string btn = root.TryGetProperty("button", out var bEl) && bEl.ValueKind == JsonValueKind.String ? (bEl.GetString() ?? "left") : "left";
+                int steps = root.TryGetProperty("steps", out var sEl) && sEl.ValueKind == JsonValueKind.Number ? sEl.GetInt32() : 10;
+                payload = driver.GuiDragGrounded(x1, y1, x2, y2, hwnd, targetPid, btn, steps);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/gui/keys")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string keys = root.GetProperty("keys").GetString() ?? "";
+                long? hwnd = root.TryGetProperty("hwnd", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt64() : null;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.GuiSendKeys(keys, hwnd, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/gui/capture")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string outPath = root.GetProperty("output_path").GetString() ?? throw new InvalidOperationException("output_path required");
+                long? hwnd = root.TryGetProperty("hwnd", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt64() : null;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.GuiCaptureWindow(outPath, hwnd, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/snapshot")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                int? targetPid = null;
+                if (!string.IsNullOrWhiteSpace(body))
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number)
+                        targetPid = pidEl.GetInt32();
+                }
+                payload = driver.SnapshotAssembly(targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/assembly-diff")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                double tol = 0.01;
+                int? targetPid = null;
+                if (!string.IsNullOrWhiteSpace(body))
+                {
+                    using var doc = JsonDocument.Parse(body);
+                    if (doc.RootElement.TryGetProperty("pos_tol_mm", out var tEl) && tEl.ValueKind == JsonValueKind.Number)
+                        tol = tEl.GetDouble();
+                    if (doc.RootElement.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number)
+                        targetPid = pidEl.GetInt32();
+                }
+                payload = driver.ComputeAssemblyDiffLive(tol, targetPid);
+            }
             else
             {
                 ctx.Response.StatusCode = 404;

@@ -496,7 +496,7 @@ public sealed class DialogWatchdog
     /// <summary>
     /// Captures a Win32 window crop to a 24-bit uncompressed BMP without System.Drawing dependencies.
     /// </summary>
-    private static bool TryCaptureWindowBmp(IntPtr hwnd, string outputPath)
+    internal static bool TryCaptureWindowBmp(IntPtr hwnd, string outputPath)
     {
         IntPtr hdcWindow = IntPtr.Zero;
         IntPtr hdcMem = IntPtr.Zero;

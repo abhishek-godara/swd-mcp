@@ -456,3 +456,194 @@ class DotNetSolidWorksBridge:
                 "whats_wrong_items": [],
                 "message": f".NET SolidWorks sidecar unreachable at {self.base_url}: {exc}",
             }
+
+    def discover_sw_commands(
+        self,
+        query: str = "",
+        category: str = "",
+        limit: int = 40,
+    ) -> dict[str, Any]:
+        """Search all reflected swCommands_e (~2,000+ SolidWorks commands) on the .NET sidecar."""
+        try:
+            qs = urllib.parse.urlencode({"query": query, "category": category, "limit": int(limit)})
+            return self._request_json("GET", f"/commands?{qs}")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "total_reflected_commands": 0, "matches": [], "message": f".NET sidecar unreachable: {exc}"}
+
+    def run_sw_command(
+        self,
+        *,
+        command_id: int | None = None,
+        command_name: str | None = None,
+        new_title: str = "",
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Execute any reflected swCommands_e command via ISldWorks::RunCommand."""
+        try:
+            return self._request_json(
+                "POST",
+                "/run-command",
+                {
+                    "command_id": command_id,
+                    "command_name": command_name,
+                    "new_title": new_title,
+                    "target_pid": target_pid,
+                },
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "ok": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def get_active_pmp_state(
+        self,
+        *,
+        target_pid: int | None = None,
+        max_elements: int = 120,
+        filter_text: str | None = None,
+    ) -> dict[str, Any]:
+        """Walk the PID-locked Windows UI Automation tree of the active SolidWorks window/PMP."""
+        try:
+            params: dict[str, Any] = {"max_elements": int(max_elements)}
+            if target_pid is not None:
+                params["target_pid"] = int(target_pid)
+            if filter_text:
+                params["filter"] = filter_text
+            qs = urllib.parse.urlencode(params)
+            return self._request_json("GET", f"/uia/pmp?{qs}")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "available": False, "elements": [], "message": f".NET sidecar unreachable: {exc}"}
+
+    def uia_action(
+        self,
+        operation: str,
+        *,
+        name: str | None = None,
+        automation_id: str | None = None,
+        control_type: str | None = None,
+        value: str | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Execute click/set_value/toggle/select/expand on a PID-locked SolidWorks UIA element."""
+        try:
+            return self._request_json(
+                "POST",
+                "/uia/action",
+                {
+                    "operation": operation,
+                    "name": name,
+                    "automation_id": automation_id,
+                    "control_type": control_type,
+                    "value": value,
+                    "target_pid": target_pid,
+                },
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "message": f".NET sidecar unreachable: {exc}"}
+
+    def gui_click_grounded(
+        self,
+        x: int,
+        y: int,
+        *,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+        button: str = "left",
+        double_click: bool = False,
+    ) -> dict[str, Any]:
+        """Last-resort PID-locked Win32 client-coordinate click."""
+        try:
+            return self._request_json(
+                "POST",
+                "/gui/click",
+                {"x": int(x), "y": int(y), "hwnd": hwnd, "target_pid": target_pid, "button": button, "double_click": bool(double_click)},
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "message": f".NET sidecar unreachable: {exc}"}
+
+    def gui_drag_grounded(
+        self,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        *,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+        button: str = "left",
+        steps: int = 10,
+    ) -> dict[str, Any]:
+        """Last-resort PID-locked Win32 client-coordinate drag."""
+        try:
+            return self._request_json(
+                "POST",
+                "/gui/drag",
+                {"x1": int(x1), "y1": int(y1), "x2": int(x2), "y2": int(y2), "hwnd": hwnd, "target_pid": target_pid, "button": button, "steps": int(steps)},
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "message": f".NET sidecar unreachable: {exc}"}
+
+    def gui_send_keys(
+        self,
+        keys: str,
+        *,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Last-resort PID-locked Win32 keyboard input."""
+        try:
+            return self._request_json(
+                "POST",
+                "/gui/keys",
+                {"keys": keys, "hwnd": hwnd, "target_pid": target_pid},
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "message": f".NET sidecar unreachable: {exc}"}
+
+    def gui_capture_window(
+        self,
+        output_path: str | Path,
+        *,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Last-resort PID-locked Win32 BMP window capture."""
+        try:
+            return self._request_json(
+                "POST",
+                "/gui/capture",
+                {"output_path": str(Path(output_path).resolve()), "hwnd": hwnd, "target_pid": target_pid},
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "captured": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def snapshot_assembly(self, *, target_pid: int | None = None) -> dict[str, Any]:
+        """Capture baseline assembly Transform2/mate/GetWhatsWrong snapshot for live diffing."""
+        try:
+            return self._request_json("POST", "/snapshot", {"target_pid": target_pid})
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "message": f".NET sidecar unreachable: {exc}"}
+
+    def assembly_diff(self, *, pos_tol_mm: float = 0.01, target_pid: int | None = None) -> dict[str, Any]:
+        """Compare live assembly state against the last snapshot_assembly baseline."""
+        try:
+            return self._request_json("POST", "/assembly-diff", {"pos_tol_mm": float(pos_tol_mm), "target_pid": target_pid})
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "message": f".NET sidecar unreachable: {exc}"}
+
+    def run_python(
+        self,
+        *,
+        code: str | None = None,
+        script_path: str | None = None,
+        working_dir: str | None = None,
+        timeout_sec: int = 90,
+    ) -> dict[str, Any]:
+        """Guarded COM escape hatch executing Python on the live SolidWorks desktop (1-SW check + blocks Dispatch)."""
+        try:
+            return self._request_json(
+                "POST",
+                "/run-python",
+                {"code": code, "script_path": script_path, "working_dir": working_dir, "timeout_sec": int(timeout_sec)},
+                timeout_sec=max(self.timeout_sec, float(timeout_sec) + 10.0),
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "message": f".NET sidecar unreachable: {exc}"}

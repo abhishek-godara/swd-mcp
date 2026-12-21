@@ -690,6 +690,155 @@ def create_server() -> MCPServer:
             )
             return res.model_dump()
 
+    @mcp.tool()
+    def discover_sw_commands(
+        query: str = "",
+        category: str = "",
+        limit: int = 40,
+    ) -> dict[str, Any]:
+        """Search all ~2,000+ reflected SolidWorks swCommands_e commands on the .NET sidecar."""
+        return DotNetSolidWorksBridge().discover_sw_commands(query=query, category=category, limit=limit)
+
+    @mcp.tool()
+    def run_sw_command(
+        command_id: int | None = None,
+        command_name: str | None = None,
+        new_title: str = "",
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Execute any SolidWorks swCommands_e menu/toolbar command via ISldWorks::RunCommand."""
+        return DotNetSolidWorksBridge().run_sw_command(
+            command_id=command_id,
+            command_name=command_name,
+            new_title=new_title,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def get_active_pmp_state(
+        target_pid: int | None = None,
+        max_elements: int = 120,
+        filter_text: str | None = None,
+    ) -> dict[str, Any]:
+        """Read visible controls of the active SolidWorks window/PropertyManagerPage via PID-locked Windows UIA."""
+        return DotNetSolidWorksBridge().get_active_pmp_state(
+            target_pid=target_pid,
+            max_elements=max_elements,
+            filter_text=filter_text,
+        )
+
+    @mcp.tool()
+    def uia_action(
+        operation: Literal["click", "invoke", "set_value", "toggle", "select", "expand"],
+        name: str | None = None,
+        automation_id: str | None = None,
+        control_type: str | None = None,
+        value: str | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Interact with any PID-locked SolidWorks UIA control (PMP textbox, checkbox, button, tree, ribbon)."""
+        return DotNetSolidWorksBridge().uia_action(
+            operation=operation,
+            name=name,
+            automation_id=automation_id,
+            control_type=control_type,
+            value=value,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def gui_click_grounded(
+        x: int,
+        y: int,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+        button: Literal["left", "right"] = "left",
+        double_click: bool = False,
+    ) -> dict[str, Any]:
+        """Last-resort PID-locked Win32 client-coordinate click inside the owned SolidWorks window."""
+        return DotNetSolidWorksBridge().gui_click_grounded(
+            x=x,
+            y=y,
+            hwnd=hwnd,
+            target_pid=target_pid,
+            button=button,
+            double_click=double_click,
+        )
+
+    @mcp.tool()
+    def gui_drag_grounded(
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+        button: Literal["left", "right", "middle"] = "left",
+        steps: int = 10,
+    ) -> dict[str, Any]:
+        """Last-resort PID-locked Win32 client-coordinate drag (orbit, pan, drag-drop, slider)."""
+        return DotNetSolidWorksBridge().gui_drag_grounded(
+            x1=x1,
+            y1=y1,
+            x2=x2,
+            y2=y2,
+            hwnd=hwnd,
+            target_pid=target_pid,
+            button=button,
+            steps=steps,
+        )
+
+    @mcp.tool()
+    def gui_send_keys(
+        keys: str,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Last-resort PID-locked Win32 keystrokes (supports {ENTER}, {ESC}, {TAB}, {F5}, and Unicode text)."""
+        return DotNetSolidWorksBridge().gui_send_keys(
+            keys=keys,
+            hwnd=hwnd,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def gui_capture_window(
+        output_path: str,
+        hwnd: int | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Capture the owned SolidWorks window or modal dialog to a 24-bit BMP via PrintWindow/BitBlt."""
+        return DotNetSolidWorksBridge().gui_capture_window(
+            output_path=output_path,
+            hwnd=hwnd,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def snapshot_assembly(target_pid: int | None = None) -> dict[str, Any]:
+        """Record a baseline Transform2 + mate + GetWhatsWrong snapshot before editing."""
+        return DotNetSolidWorksBridge().snapshot_assembly(target_pid=target_pid)
+
+    @mcp.tool()
+    def assembly_diff(pos_tol_mm: float = 0.01, target_pid: int | None = None) -> dict[str, Any]:
+        """Compare live assembly state against the last snapshot_assembly baseline."""
+        return DotNetSolidWorksBridge().assembly_diff(pos_tol_mm=pos_tol_mm, target_pid=target_pid)
+
+    @mcp.tool()
+    def run_sw_python(
+        code: str | None = None,
+        script_path: str | None = None,
+        working_dir: str | None = None,
+        timeout_sec: int = 90,
+    ) -> dict[str, Any]:
+        """Guarded COM escape hatch for any SolidWorks API call not yet wrapped as a named action (enforces 1 SLDWORKS.exe & blocks Dispatch)."""
+        return DotNetSolidWorksBridge().run_python(
+            code=code,
+            script_path=script_path,
+            working_dir=working_dir,
+            timeout_sec=timeout_sec,
+        )
+
     @mcp.prompt(
         name="senior_solidworks_mentor",
         title="Senior SolidWorks Mentor",

@@ -4,11 +4,16 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <RollForward>LatestMajor</RollForward>
     <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SwCadAi.DotNetBridge</RootNamespace>
     <SolidWorksRedistDir Condition="'$(SolidWorksRedistDir)' == ''">C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\api\redist</SolidWorksRedistDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
 
   <ItemGroup>
     <Reference Include="SolidWorks.Interop.sldworks">
@@ -18,6 +23,11 @@
     </Reference>
     <Reference Include="SolidWorks.Interop.swconst">
       <HintPath>$(SolidWorksRedistDir)\SolidWorks.Interop.swconst.dll</HintPath>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swcommands">
+      <HintPath>$(SolidWorksRedistDir)\SolidWorks.Interop.swcommands.dll</HintPath>
       <EmbedInteropTypes>false</EmbedInteropTypes>
       <Private>true</Private>
     </Reference>
