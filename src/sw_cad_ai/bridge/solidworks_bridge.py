@@ -49,6 +49,93 @@ class WhatsWrongItem(BaseModel):
     is_warning: bool
 
 
+class DialogButtonInfo(BaseModel):
+    """Single clickable button discovered on a SolidWorks modal dialog."""
+
+    handle: int
+    control_id: int = 0
+    label: str
+    enabled: bool = True
+
+
+class DialogEvent(BaseModel):
+    """Rich modal/warning popup descriptor emitted by DialogWatchdog."""
+
+    handle: int
+    title: str = ""
+    process_id: int = 0
+    dismissed: bool = False
+    class_name: str = ""
+    body_text: str = ""
+    buttons: list[DialogButtonInfo] = Field(default_factory=list)
+    risk_level: str = "warning"
+    crop_path: str | None = None
+
+
+class DialogListResult(BaseModel):
+    """Result payload from listing active SolidWorks dialogs."""
+
+    status: BridgeStatus
+    sldworks_running: bool = False
+    running_pids: list[int] = Field(default_factory=list)
+    dialog_count: int = 0
+    dialogs: list[DialogEvent] = Field(default_factory=list)
+    message: str = ""
+
+
+class DialogActionResult(BaseModel):
+    """Result payload from clicking a button on or closing a SolidWorks dialog."""
+
+    status: str
+    handle: int
+    action_taken: str = "none"
+    button_label: str | None = None
+    control_id: int | None = None
+    dialog_still_open: bool = False
+    message: str = ""
+
+
+class SwHealthReport(BaseModel):
+    """Process, open-tab, system RAM, hang, and dialog health snapshot."""
+
+    status: BridgeStatus
+    backend: str = "python"
+    sldworks_running: bool = False
+    running_pids: list[int] = Field(default_factory=list)
+    bound_pid: int | None = None
+    bound_hwnd: int | None = None
+    sw_revision: str | None = None
+    visible_sldworks_processes: list[dict[str, Any]] = Field(default_factory=list)
+    multiple_windows: bool = False
+    visible_tab_count: int = 0
+    loaded_ref_doc_count: int = 0
+    max_visible_tabs: int = 2
+    sw_ram_mb: float = 0.0
+    sw_ram_by_pid_mb: dict[str, float] = Field(default_factory=dict)
+    sys_total_ram_mb: float = 0.0
+    sys_free_ram_mb: float = 0.0
+    sys_used_pct: float = 0.0
+    is_hung: bool = False
+    ram_warning: bool = False
+    active_dialogs_count: int = 0
+    dialogs_detected: list[DialogEvent] = Field(default_factory=list)
+    desktop: str | None = None
+    message: str = ""
+
+
+class MateEntityDetail(BaseModel):
+    """Exact geometric reference connected by one side of an IMate2."""
+
+    index: int = 0
+    component_name: str = ""
+    reference_type_code: int = 0
+    reference_type: str = "UNKNOWN"
+    point_mm: list[float] | None = None
+    vector: list[float] | None = None
+    radius1_mm: float | None = None
+    radius2_mm: float | None = None
+
+
 class SolidWorksInspectionResult(BaseModel):
     """Fail-closed inspection payload for the active SolidWorks document."""
 
@@ -67,6 +154,7 @@ class SolidWorksInspectionResult(BaseModel):
     units: str | None = None
     whats_wrong_count: int | None = None
     whats_wrong_items: list[WhatsWrongItem] = Field(default_factory=list)
+    dialogs_detected: list[DialogEvent] = Field(default_factory=list)
     message: str
 
 
@@ -95,11 +183,16 @@ class AssemblyComponentInfo(BaseModel):
 
 
 class AssemblyMateInfo(BaseModel):
-    """Mate feature and error/conflict status from SolidWorks MateGroup traversal."""
+    """Mate feature, connected IMateEntity2 geometry, and error/conflict status."""
 
     name: str
     mate_type: str
     components: list[str] = Field(default_factory=list)
+    entities: list[MateEntityDetail] = Field(default_factory=list)
+    alignment: int | None = None
+    flipped: bool | None = None
+    suppressed: bool = False
+    dimensions: list[dict[str, Any]] = Field(default_factory=list)
     error_code: int = 0
     status: str = "ok"
     resolution_guidance: str | None = None
@@ -123,6 +216,7 @@ class SolidWorksAssemblyMatesResult(BaseModel):
     error_mate_count: int | None = None
     mates: list[AssemblyMateInfo] = Field(default_factory=list)
     conflict_resolutions: list[str] = Field(default_factory=list)
+    dialogs_detected: list[DialogEvent] = Field(default_factory=list)
     message: str
 
 
@@ -474,6 +568,53 @@ class SolidWorksBridge:
             "dangling",
             f"Mate '{mate_name}' ({mate_type}, code={error_code}) failed to solve: "
             "re-attach IMateEntity2 references to persistent datum planes/axes.",
+        )
+
+    def get_health_and_memory(self) -> SwHealthReport:
+        """Read Python-side SLDWORKS.exe presence and system RAM without COM side effects."""
+        import ctypes
+        import os
+
+        running = self.is_sldworks_running()
+        sys_total_mb = 0.0
+        sys_free_mb = 0.0
+        sys_used_pct = 0.0
+        if os.name == "nt":
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            try:
+                stat = _MEMORYSTATUSEX()
+                stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+                if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):  # type: ignore[attr-defined]
+                    sys_total_mb = round(stat.ullTotalPhys / (1024.0 * 1024.0), 1)
+                    sys_free_mb = round(stat.ullAvailPhys / (1024.0 * 1024.0), 1)
+                    sys_used_pct = float(stat.dwMemoryLoad)
+            except Exception:
+                pass
+
+        ram_warning = (sys_total_mb > 0.0 and sys_free_mb < 2048.0) or sys_used_pct >= 85.0
+        return SwHealthReport(
+            status=BridgeStatus.OK,
+            backend="python",
+            sldworks_running=running,
+            sys_total_ram_mb=sys_total_mb,
+            sys_free_ram_mb=sys_free_mb,
+            sys_used_pct=sys_used_pct,
+            ram_warning=ram_warning,
+            message=(
+                "Python fallback health check (start .NET sidecar for PID RAM, open-tab cap, hang check, and dialog monitoring)."
+            ),
         )
 
     def inspect_assembly_mates(self) -> SolidWorksAssemblyMatesResult:

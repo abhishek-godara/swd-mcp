@@ -4,14 +4,20 @@ from collections.abc import Sequence
 import json
 import os
 from pathlib import Path
+import subprocess
+import time
 from typing import Any, Literal
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from sw_cad_ai.bridge.solidworks_bridge import (
     BridgeStatus,
+    DialogActionResult,
+    DialogListResult,
     SolidWorksAssemblyMatesResult,
     SolidWorksInspectionResult,
+    SwHealthReport,
 )
 
 BridgeBackend = Literal["python", "dotnet"]
@@ -84,6 +90,210 @@ class DotNetSolidWorksBridge:
                 "base_url": self.base_url,
                 "message": f".NET SolidWorks sidecar unavailable at {self.base_url}: {exc}",
             }
+
+    def get_health_report(self) -> SwHealthReport:
+        """Return typed process, open-tab, system RAM, hang, and dialog health snapshot."""
+        raw = self.health()
+        if raw.get("status") != "ok":
+            return SwHealthReport(
+                status=BridgeStatus.UNAVAILABLE,
+                backend="dotnet",
+                message=str(raw.get("message") or ".NET SolidWorks sidecar unavailable."),
+            )
+        return SwHealthReport.model_validate(raw)
+
+    def ensure_sidecar_running(self, wait_sec: float = 8.0) -> dict[str, Any]:
+        """Start the compiled Release SwCadAi.DotNetBridge.exe if unreachable and wait for /health."""
+        current = self.health()
+        if current.get("status") == "ok":
+            return current
+        exe = default_dotnet_exe_path()
+        if exe is None:
+            return {
+                "status": "unavailable",
+                "backend": "dotnet",
+                "message": "Release SwCadAi.DotNetBridge.exe not found; run dotnet build first.",
+            }
+        prefix = f"{self.base_url}/"
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            subprocess.Popen(
+                [str(exe), prefix],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=flags,
+            )
+        except OSError as exc:
+            return {
+                "status": "unavailable",
+                "backend": "dotnet",
+                "message": f"Failed to launch '{exe}': {exc}",
+            }
+        deadline = time.monotonic() + max(0.5, float(wait_sec))
+        while time.monotonic() < deadline:
+            res = self.health()
+            if res.get("status") == "ok":
+                return res
+            time.sleep(0.15)
+        return {
+            "status": "unavailable",
+            "backend": "dotnet",
+            "message": f"Launched '{exe}' but /health did not respond within {wait_sec:.1f}s.",
+        }
+
+    def list_dialogs(
+        self,
+        target_pid: int | None = None,
+        capture_dir: str | None = None,
+    ) -> DialogListResult:
+        """Enumerate active SolidWorks modal/warning dialogs with body text & buttons."""
+        params: dict[str, str] = {}
+        if target_pid is not None:
+            params["target_pid"] = str(int(target_pid))
+        if capture_dir:
+            params["capture_dir"] = str(Path(capture_dir).resolve())
+        qs = f"?{urllib.parse.urlencode(params)}" if params else ""
+        try:
+            raw = self._request_json("GET", f"/dialogs{qs}")
+            return DialogListResult.model_validate(raw)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return DialogListResult(
+                status=BridgeStatus.UNAVAILABLE,
+                message=f".NET SolidWorks sidecar unreachable at {self.base_url}: {exc}",
+            )
+
+    def respond_dialog(
+        self,
+        handle: int,
+        *,
+        control_id: int | None = None,
+        button_label: str | None = None,
+        close_window: bool = False,
+        target_pid: int | None = None,
+    ) -> DialogActionResult:
+        """Click an explicit button on (or close) a SolidWorks modal dialog."""
+        payload: dict[str, Any] = {
+            "handle": int(handle),
+            "control_id": int(control_id) if control_id is not None else None,
+            "button_label": button_label,
+            "close_window": bool(close_window),
+            "target_pid": int(target_pid) if target_pid is not None else None,
+        }
+        try:
+            raw = self._request_json("POST", "/dialogs/respond", payload)
+            return DialogActionResult.model_validate(raw)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return DialogActionResult(
+                status="unavailable",
+                handle=int(handle),
+                message=f".NET SolidWorks sidecar unreachable at {self.base_url}: {exc}",
+            )
+
+    def inspect_assembly_tree(self, target_pid: int | None = None) -> dict[str, Any]:
+        """Inspect hierarchical live assembly tree (sub-assemblies, materials, bboxes, states)."""
+        suffix = f"?target_pid={int(target_pid)}" if target_pid is not None else ""
+        try:
+            return self._request_json("GET", f"/inspect-tree{suffix}")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def inspect_component_features(
+        self,
+        component_name: str | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspect FeatureManager tree, parents/children, errors, and dims of active doc or component."""
+        params: dict[str, str] = {}
+        if component_name:
+            params["component_name"] = component_name
+        if target_pid is not None:
+            params["target_pid"] = str(int(target_pid))
+        qs = f"?{urllib.parse.urlencode(params)}" if params else ""
+        try:
+            return self._request_json("GET", f"/inspect-features{qs}")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def inspect_sketch_status(
+        self,
+        sketch_name: str | None = None,
+        component_name: str | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspect active or named sketch constrained status, unconstrained points, relations & dims."""
+        params: dict[str, str] = {}
+        if sketch_name:
+            params["sketch_name"] = sketch_name
+        if component_name:
+            params["component_name"] = component_name
+        if target_pid is not None:
+            params["target_pid"] = str(int(target_pid))
+        qs = f"?{urllib.parse.urlencode(params)}" if params else ""
+        try:
+            return self._request_json("GET", f"/inspect-sketch{qs}")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def capture_mate_focus(
+        self,
+        mate_name: str,
+        output_dir: str | Path,
+        *,
+        width_px: int = 1280,
+        height_px: int = 800,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Isolate a mate's connected components, highlight its entities, capture close-ups, and restore."""
+        try:
+            return self._request_json(
+                "POST",
+                "/mate-focus",
+                {
+                    "mate_name": mate_name,
+                    "output_dir": str(Path(output_dir).resolve()),
+                    "width_px": int(width_px),
+                    "height_px": int(height_px),
+                    "target_pid": target_pid,
+                },
+                timeout_sec=max(self.timeout_sec, 45.0),
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "captured_views": [], "message": f".NET sidecar unreachable: {exc}"}
+
+    def capture_labeled_overview(
+        self,
+        output_dir: str | Path,
+        *,
+        views: Sequence[str] = ("isometric", "front", "top", "right"),
+        width_px: int = 1280,
+        height_px: int = 800,
+        apply_distinct_colors: bool = True,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Capture multi-view assembly overview with deterministic component color legend."""
+        try:
+            return self._request_json(
+                "POST",
+                "/labeled-overview",
+                {
+                    "output_dir": str(Path(output_dir).resolve()),
+                    "views": list(views),
+                    "width_px": int(width_px),
+                    "height_px": int(height_px),
+                    "apply_distinct_colors": bool(apply_distinct_colors),
+                    "target_pid": target_pid,
+                },
+                timeout_sec=max(self.timeout_sec, 45.0),
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "captured_views": [], "color_legend": [], "message": f".NET sidecar unreachable: {exc}"}
+
+    def list_installed_addins(self) -> dict[str, Any]:
+        """List installed SolidWorks add-ins from Windows Registry + bound SW revision."""
+        try:
+            return self._request_json("GET", "/addins")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "addin_count": 0, "addins": [], "message": f".NET sidecar unreachable: {exc}"}
 
     def inspect_active_document(self, target_pid: int | None = None) -> SolidWorksInspectionResult:
         """Inspect active SolidWorks document via the .NET sidecar (fail-closed)."""

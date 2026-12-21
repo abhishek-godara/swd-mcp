@@ -1,4 +1,4 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 19 swd-mcp engineering tools & mentor prompt."""
+"""MCPServer (mcp 2.x) stdio server exposing the 29 swd-mcp engineering tools & mentor prompt."""
 
 import os
 from pathlib import Path
@@ -56,20 +56,32 @@ from sw_cad_ai.solvers import (
 
 
 def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
-    """Resolve MCP SolidWorks backend: explicit arg -> SW_CAD_AI_BACKEND env -> live .NET /health probe -> python."""
+    """Resolve MCP SolidWorks backend: explicit arg -> SW_CAD_AI_BACKEND env -> live .NET /health probe (with optional auto-start) -> python."""
+    auto_start = os.environ.get("SW_CAD_AI_AUTO_START_DOTNET", "").strip().lower() in {"1", "true", "yes"}
     if backend is not None:
-        return resolve_bridge_backend(backend)
+        resolved = resolve_bridge_backend(backend)
+        if resolved == "dotnet" and auto_start:
+            DotNetSolidWorksBridge(timeout_sec=1.0).ensure_sidecar_running()
+        return resolved
     env_val = os.environ.get("SW_CAD_AI_BACKEND", "").strip()
     if env_val:
-        return resolve_bridge_backend(env_val)
-    probe = DotNetSolidWorksBridge(timeout_sec=0.5).health()
+        resolved = resolve_bridge_backend(env_val)
+        if resolved == "dotnet" and auto_start:
+            DotNetSolidWorksBridge(timeout_sec=1.0).ensure_sidecar_running()
+        return resolved
+    bridge = DotNetSolidWorksBridge(timeout_sec=0.5)
+    probe = bridge.health()
     if probe.get("status") == "ok":
         return "dotnet"
+    if auto_start:
+        started = bridge.ensure_sidecar_running()
+        if started.get("status") == "ok":
+            return "dotnet"
     return "python"
 
 
 def create_server() -> MCPServer:
-    """Create and configure the swd-mcp MCPServer with 19 tools and mentor prompt."""
+    """Create and configure the swd-mcp MCPServer with 29 tools and mentor prompt."""
     mcp = MCPServer("swd-mcp")
 
     @mcp.tool()
@@ -221,6 +233,127 @@ def create_server() -> MCPServer:
         if active_backend == "dotnet":
             return DotNetSolidWorksBridge().inspect_active_document(target_pid=target_pid).model_dump()
         return SolidWorksBridge().inspect_active_document().model_dump()
+
+    @mcp.tool()
+    def get_sw_health_and_memory(
+        backend: BridgeBackend | None = None,
+    ) -> dict[str, Any]:
+        """Report SLDWORKS.exe PIDs, visible tabs vs loaded refs, process/system RAM, hang state, and active dialogs."""
+        active_backend = _resolve_mcp_backend(backend)
+        if active_backend == "dotnet":
+            return DotNetSolidWorksBridge().get_health_report().model_dump()
+        return SolidWorksBridge().get_health_and_memory().model_dump()
+
+    @mcp.tool()
+    def list_sw_dialogs(
+        target_pid: int | None = None,
+        capture_dir: str | None = None,
+    ) -> dict[str, Any]:
+        """Enumerate stuck SolidWorks modal/warning popups with body text, buttons, risk level, and optional BMP crop."""
+        return DotNetSolidWorksBridge().list_dialogs(
+            target_pid=target_pid,
+            capture_dir=capture_dir,
+        ).model_dump()
+
+    @mcp.tool()
+    def respond_sw_dialog(
+        handle: int,
+        button_label: str | None = None,
+        control_id: int | None = None,
+        close_window: bool = False,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Click an explicit button on (or close) a SolidWorks modal dialog owned by the bound SLDWORKS.exe PID."""
+        return DotNetSolidWorksBridge().respond_dialog(
+            handle=handle,
+            control_id=control_id,
+            button_label=button_label,
+            close_window=close_window,
+            target_pid=target_pid,
+        ).model_dump()
+
+    @mcp.tool()
+    def inspect_assembly_mates(
+        backend: BridgeBackend | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspect live assembly components and every IMate2 with connected IMateEntity2 geometry, limits, alignment, and errors (no STEP export needed)."""
+        active_backend = _resolve_mcp_backend(backend)
+        if active_backend == "dotnet":
+            return DotNetSolidWorksBridge().inspect_assembly_mates(target_pid=target_pid).model_dump()
+        return SolidWorksBridge().inspect_assembly_mates().model_dump()
+
+    @mcp.tool()
+    def inspect_assembly_tree(
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspect live hierarchical assembly tree (sub-assemblies, suppression, fixed/flexible, materials, bboxes, visible tabs vs loaded refs)."""
+        return DotNetSolidWorksBridge().inspect_assembly_tree(target_pid=target_pid)
+
+    @mcp.tool()
+    def inspect_component_features(
+        component_name: str | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspect FeatureManager tree, errors, warnings, suppression, parents/children, and dimensions of active doc or named component."""
+        return DotNetSolidWorksBridge().inspect_component_features(
+            component_name=component_name,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def inspect_sketch_status(
+        sketch_name: str | None = None,
+        component_name: str | None = None,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Inspect active or named sketch constrained status, unconstrained points, relations, and dimensions."""
+        return DotNetSolidWorksBridge().inspect_sketch_status(
+            sketch_name=sketch_name,
+            component_name=component_name,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def capture_mate_focus(
+        mate_name: str,
+        output_dir: str,
+        width_px: int = 1280,
+        height_px: int = 800,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Isolate a mate's connected components, highlight its entities, capture close-up views, and restore visibility."""
+        return DotNetSolidWorksBridge().capture_mate_focus(
+            mate_name=mate_name,
+            output_dir=output_dir,
+            width_px=width_px,
+            height_px=height_px,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def capture_labeled_overview(
+        output_dir: str,
+        views: list[str] | None = None,
+        width_px: int = 1280,
+        height_px: int = 800,
+        apply_distinct_colors: bool = True,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Capture multi-view assembly overview paired with a deterministic component color legend (restores original colors)."""
+        return DotNetSolidWorksBridge().capture_labeled_overview(
+            output_dir=output_dir,
+            views=tuple(views) if views else ("isometric", "front", "top", "right"),
+            width_px=width_px,
+            height_px=height_px,
+            apply_distinct_colors=apply_distinct_colors,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def list_installed_addins() -> dict[str, Any]:
+        """Discover installed SolidWorks add-ins from Windows Registry plus bound SolidWorks revision."""
+        return DotNetSolidWorksBridge().list_installed_addins()
 
     @mcp.tool()
     def audit_kinematics_and_access(
@@ -576,6 +709,7 @@ def create_server() -> MCPServer:
             "0. ZERO-BIAS CLARIFY-FIRST, NATIVE MCP ONLY & WEB RESEARCH GATE: Even for a 1-line prompt like 'Build this' "
             "or 'Design this in SolidWorks' plus a reference photo, call `consult_engineering_brain(request=..., manufacturing_process=..., ...)` FIRST.\n"
             "   - NATIVE_MCP_ONLY: Drive SolidWorks directly through swd-mcp MCP tools (execute_solidworks_action, capture_solidworks_visual, inspect_assembly_mates, audit_step_file) - do NOT write or run standalone Python build scripts!\n"
+            "   - OBSERVABILITY & DIALOGS: Also use `get_sw_health_and_memory`, `list_sw_dialogs`, `respond_sw_dialog`, `inspect_assembly_tree`, `inspect_component_features`, `inspect_sketch_status`, `capture_mate_focus`, and `capture_labeled_overview`.\n"
             "   - MUST_CLARIFY_FIRST: If `must_clarify_first=True` (manufacturing_process is None or scale/size or functional-vs-display are unstated), "
             "STOP and ask the user these 2-3 clarifying questions BEFORE calling any SolidWorks CAD creation tools, unless the user already answered them in the prompt.\n"
             "   - WEB RESEARCH GATE: If `needs_web_research=True` for any unseen product, research real-world parts, dimensions, and physics online "

@@ -66,7 +66,7 @@ public sealed record BridgeBatchExecutionResponse(
 /// Early-bound SolidWorks COM driver on a persistent STA thread with ROT attachment,
 /// explicit PID/HWND binding, and zero silent zombie process spawning.
 /// </summary>
-public sealed class SolidWorksDriver : IDisposable
+public sealed partial class SolidWorksDriver : IDisposable
 {
     private const double MmToM = 1.0 / 1000.0;
     private readonly DialogWatchdog _watchdog = new();
@@ -494,6 +494,9 @@ public sealed class SolidWorksDriver : IDisposable
     {
         var runningPids = DialogWatchdog.GetRunningSldWorksPids();
         var visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
+        string? swRevision = null;
+        int visibleTabs = 0;
+        int loadedRefs = 0;
 
         if (_boundApp is not null)
         {
@@ -502,6 +505,8 @@ public sealed class SolidWorksDriver : IDisposable
                 _boundPid = _boundApp.GetProcessID();
                 long hwnd = ReadHwnd(_boundApp);
                 if (hwnd != 0) _boundHwnd = hwnd;
+                try { swRevision = _boundApp.RevisionNumber(); } catch { }
+                (visibleTabs, loadedRefs, _) = CountOpenDocuments(_boundApp);
             }
             catch
             {
@@ -511,6 +516,10 @@ public sealed class SolidWorksDriver : IDisposable
             }
         }
 
+        long? probeHwnd = _boundHwnd ?? visibleWindows.FirstOrDefault()?.Hwnd;
+        var mem = _watchdog.ReadMemoryAndHangState(probeHwnd, _boundPid);
+        var dialogs = _watchdog.ScanSolidWorksDialogs(autoDismiss: false, targetPid: _boundPid, includeDetails: true);
+
         return new()
         {
             ["status"] = "ok",
@@ -519,8 +528,21 @@ public sealed class SolidWorksDriver : IDisposable
             ["running_pids"] = runningPids,
             ["bound_pid"] = _boundPid,
             ["bound_hwnd"] = _boundHwnd,
+            ["sw_revision"] = swRevision,
             ["visible_sldworks_processes"] = visibleWindows,
             ["multiple_windows"] = visibleWindows.Count > 1 && !_boundPid.HasValue,
+            ["visible_tab_count"] = visibleTabs,
+            ["loaded_ref_doc_count"] = loadedRefs,
+            ["max_visible_tabs"] = MaxVisibleTabs,
+            ["sw_ram_mb"] = mem.SwRamMb,
+            ["sw_ram_by_pid_mb"] = mem.SwRamByPidMb,
+            ["sys_total_ram_mb"] = mem.SysTotalRamMb,
+            ["sys_free_ram_mb"] = mem.SysFreeRamMb,
+            ["sys_used_pct"] = mem.SysUsedPct,
+            ["is_hung"] = mem.IsHung,
+            ["ram_warning"] = mem.RamWarning,
+            ["active_dialogs_count"] = dialogs.Count,
+            ["dialogs_detected"] = dialogs,
             ["desktop"] = GetCurrentDesktopName(),
         };
     }
@@ -753,10 +775,31 @@ public sealed class SolidWorksDriver : IDisposable
                             : $"Mate '{sub.Name}' ({sub.GetTypeName2()}, code={err}) needs Master Skeleton alignment or slot relaxation.";
                         if (guidance is not null) conflicts.Add(guidance);
 
+                        var mateEntities = ExtractMateEntities(sub);
+                        var mateComps = mateEntities
+                            .Select(e => e["component_name"]?.ToString() ?? "")
+                            .Where(s => !string.IsNullOrWhiteSpace(s))
+                            .Distinct(StringComparer.OrdinalIgnoreCase)
+                            .ToList();
+                        var mateDims = ExtractFeatureDisplayDimensions(sub);
+                        int? alignCode = null;
+                        bool? flipped = null;
+                        if (sub.GetSpecificFeature2() is IMate2 mateObj)
+                        {
+                            try { alignCode = mateObj.Alignment; } catch { }
+                            try { flipped = mateObj.Flipped; } catch { }
+                        }
+
                         mates.Add(new()
                         {
                             ["name"] = sub.Name,
                             ["mate_type"] = sub.GetTypeName2(),
+                            ["components"] = mateComps,
+                            ["entities"] = mateEntities,
+                            ["alignment"] = alignCode,
+                            ["flipped"] = flipped,
+                            ["suppressed"] = IsFeatureSuppressedSafe(sub),
+                            ["dimensions"] = mateDims,
                             ["error_code"] = err,
                             ["status"] = mStatus,
                             ["resolution_guidance"] = guidance,
@@ -860,8 +903,58 @@ public sealed class SolidWorksDriver : IDisposable
         runningPids = DialogWatchdog.GetRunningSldWorksPids();
         visibleWindows = _watchdog.GetVisibleSolidWorksWindows();
 
+        if (action == "open_doc")
+        {
+            string rawPath = RequireString(p, "path");
+            string fullPath = Path.GetFullPath(rawPath);
+            if (!File.Exists(fullPath))
+            {
+                return new BridgeExecutionResponse(
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new() { ["path"] = fullPath }, null, null, new(), false, dialogs,
+                    $"File not found: '{fullPath}'.");
+            }
+            string? capMsg = CheckVisibleTabCap(swApp, fullPath);
+            if (capMsg is not null)
+            {
+                return new BridgeExecutionResponse(
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new() { ["path"] = fullPath }, null, null, new(), false, dialogs, capMsg);
+            }
+            int docType = GetInt(p, "doc_type", Path.GetExtension(fullPath).ToLowerInvariant() switch
+            {
+                ".sldasm" => (int)swDocumentTypes_e.swDocASSEMBLY,
+                ".slddrw" => (int)swDocumentTypes_e.swDocDRAWING,
+                _ => (int)swDocumentTypes_e.swDocPART,
+            });
+            int opts = GetBool(p, "silent", true) ? (int)swOpenDocOptions_e.swOpenDocOptions_Silent : 0;
+            int openErrs = 0, openWarns = 0;
+            if (swApp.OpenDoc6(fullPath, docType, opts, "", ref openErrs, ref openWarns) is not IModelDoc2 opened)
+            {
+                return new BridgeExecutionResponse(
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new() { ["path"] = fullPath, ["errors"] = openErrs, ["warnings"] = openWarns },
+                    null, null, new(), false, dialogs,
+                    $"OpenDoc6 failed for '{fullPath}' (errors={openErrs}, warnings={openWarns}).");
+            }
+            int actErr = 0;
+            try { swApp.ActivateDoc3(opened.GetTitle(), false, (int)swRebuildOnActivation_e.swUserDecision, ref actErr); } catch { }
+            _agentOpenedDocs.Add(opened.GetTitle());
+            return new BridgeExecutionResponse(
+                "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                new() { ["title"] = opened.GetTitle(), ["path"] = fullPath, ["errors"] = openErrs, ["warnings"] = openWarns, ["activate_errors"] = actErr },
+                null, null, new(), false, dialogs, $"Opened '{opened.GetTitle()}'.");
+        }
+
         if (action is "new_part" or "new_assembly")
         {
+            string? tabCap = CheckVisibleTabCap(swApp, null);
+            if (tabCap is not null)
+            {
+                return new BridgeExecutionResponse(
+                    "blocked", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
+                    new(), null, null, new(), false, dialogs, tabCap);
+            }
             int prefIdx = action == "new_part"
                 ? (int)swUserPreferenceStringValue_e.swDefaultTemplatePart
                 : (int)swUserPreferenceStringValue_e.swDefaultTemplateAssembly;
@@ -893,6 +986,7 @@ public sealed class SolidWorksDriver : IDisposable
                 // Ignore ActivateDoc3 error if already active
             }
 
+            _agentOpenedDocs.Add(created.GetTitle());
             return new BridgeExecutionResponse(
                 "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
                 new() { ["title"] = created.GetTitle(), ["template_path"] = tpl, ["activate_errors"] = actErr },
@@ -991,6 +1085,7 @@ public sealed class SolidWorksDriver : IDisposable
                     new() { ["closed"] = false }, null, null, new(), false, dialogs, "No open document to close.");
             }
             swApp.CloseDoc(closeName);
+            _agentOpenedDocs.Remove(closeName);
             return new BridgeExecutionResponse(
                 "ok", action, true, true, _boundPid, _boundHwnd, runningPids, visibleWindows, false,
                 new() { ["closed"] = true, ["title"] = closeName },

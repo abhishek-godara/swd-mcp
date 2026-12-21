@@ -24,8 +24,14 @@ python -m venv .venv
 
 ### 3. Run the MCP Server (`stdio`)
 
-The `swd-mcp` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 16 tools and the `senior_solidworks_mentor` MCP prompt:
-- `discover_solidworks_actions` — Searches the 54-action catalog across 8 SolidWorks workbenches for low-token parameter & pitfall discovery
+The `swd-mcp` CLI entry point launches an `mcp` 2.x `MCPServer` over stdio exposing 29 tools and the `senior_solidworks_mentor` MCP prompt:
+- `discover_solidworks_actions` — Searches the 78-action catalog across 8 SolidWorks workbenches for low-token parameter & pitfall discovery
+- `get_sw_health_and_memory` — Reports `SLDWORKS.exe` PIDs, visible tabs vs internally loaded refs (`<= 2` visible-tab cap), process/system RAM, hang state, and active dialogs
+- `list_sw_dialogs` / `respond_sw_dialog` — Enumerates stuck SolidWorks `#32770`/warning popups (body text, buttons, risk level, optional BMP crop) and clicks an explicit button safely
+- `inspect_assembly_mates` — Traverses live assembly components and every `IMate2` with connected `IMateEntity2` geometry, alignment, limits, dims, and error codes (no STEP export required)
+- `inspect_assembly_tree` / `inspect_component_features` / `inspect_sketch_status` — Live hierarchy, FeatureManager parent/child tree, and sketch constrained status with unconstrained points/DOFs
+- `capture_mate_focus` / `capture_labeled_overview` — Isolates/highlights a mate's connected entities and captures color-legend overviews, restoring visibility/colors in `finally`
+- `list_installed_addins` — Discovers installed SolidWorks add-ins from Windows Registry and bound SolidWorks revision
 - `execute_solidworks_action` — Executes live SolidWorks COM actions with MMGS `mm->m`/`deg->rad` conversions, `AddToDB=True`, `GetWhatsWrong` checks, and automatic `EditUndo2` rollback
 - `capture_solidworks_visual` — Captures multi-view SolidWorks PNG/BMP renders (`ViewZoomtofit2` + `GraphicsRedraw2`), mass properties, bounding box, and `GetWhatsWrong` status for visual self-correction
 - `ingest_knowledge_folder` — Indexes `.md`/`.txt`/`.pdf` guides in `knowledge/` into DuckDB (`models/gemini-embedding-001` + offline BM25) with SHA-256 deduplication and `25.0 GB` budget tracking

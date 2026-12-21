@@ -13,6 +13,7 @@ from sw_cad_ai.bridge.dotnet_bridge import (
 )
 from sw_cad_ai.bridge.solidworks_bridge import (
     BridgeStatus,
+    DialogEvent,
     SolidWorksBridge,
     WhatsWrongItem,
     _call_or_attr,
@@ -59,6 +60,7 @@ class SolidWorksVisualReport(BaseModel):
     mass_and_bounds: MassAndBoundsSummary | None = None
     whats_wrong_count: int | None = None
     whats_wrong_items: list[WhatsWrongItem] = Field(default_factory=list)
+    dialogs_detected: list[DialogEvent] = Field(default_factory=list)
     message: str
 
 

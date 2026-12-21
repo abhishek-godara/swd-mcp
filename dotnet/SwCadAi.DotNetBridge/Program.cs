@@ -115,7 +115,7 @@ public static class Program
             : null;
         string workingDir = root.TryGetProperty("working_dir", out var wdEl) && wdEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(wdEl.GetString())
             ? wdEl.GetString()!
-            : (Directory.Exists(@"D:\btp-ai") ? @"D:\btp-ai" : Directory.GetCurrentDirectory());
+            : Directory.GetCurrentDirectory();
         int timeoutSec = root.TryGetProperty("timeout_sec", out var tEl) && tEl.ValueKind == JsonValueKind.Number
             ? Math.Clamp(tEl.GetInt32(), 5, 300)
             : 90;
@@ -229,6 +229,81 @@ public static class Program
             {
                 int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
                 payload = driver.InspectAssemblyMates(pid);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/dialogs")
+            {
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                string? capDir = ctx.Request.QueryString["capture_dir"];
+                payload = driver.ListDialogs(pid, string.IsNullOrWhiteSpace(capDir) ? null : capDir);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/dialogs/respond")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                long handle = root.GetProperty("handle").GetInt64();
+                int? ctrlId = root.TryGetProperty("control_id", out var cidEl) && cidEl.ValueKind == JsonValueKind.Number ? cidEl.GetInt32() : null;
+                string? btnLabel = root.TryGetProperty("button_label", out var blEl) && blEl.ValueKind == JsonValueKind.String ? blEl.GetString() : null;
+                bool closeWin = root.TryGetProperty("close_window", out var cwEl) && cwEl.ValueKind == JsonValueKind.True;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.RespondDialog(handle, ctrlId, btnLabel, closeWin, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/inspect-tree")
+            {
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                payload = driver.InspectAssemblyTree(pid);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/inspect-features")
+            {
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                string? comp = ctx.Request.QueryString["component_name"];
+                payload = driver.InspectComponentFeatures(string.IsNullOrWhiteSpace(comp) ? null : comp, pid);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/inspect-sketch")
+            {
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                string? sName = ctx.Request.QueryString["sketch_name"];
+                string? comp = ctx.Request.QueryString["component_name"];
+                payload = driver.InspectSketchStatus(
+                    string.IsNullOrWhiteSpace(sName) ? null : sName,
+                    string.IsNullOrWhiteSpace(comp) ? null : comp,
+                    pid);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/addins")
+            {
+                payload = driver.ListInstalledAddins();
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/mate-focus")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string mateName = root.GetProperty("mate_name").GetString() ?? throw new InvalidOperationException("mate_name required");
+                string outDir = root.GetProperty("output_dir").GetString() ?? throw new InvalidOperationException("output_dir required");
+                int w = root.TryGetProperty("width_px", out var wEl) && wEl.ValueKind == JsonValueKind.Number ? wEl.GetInt32() : 1280;
+                int h = root.TryGetProperty("height_px", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : 800;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.CaptureMateFocus(mateName, outDir, w, h, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/labeled-overview")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string outDir = root.GetProperty("output_dir").GetString() ?? throw new InvalidOperationException("output_dir required");
+                var views = new List<string> { "isometric", "front", "top", "right" };
+                if (root.TryGetProperty("views", out var vEl) && vEl.ValueKind == JsonValueKind.Array)
+                {
+                    views = vEl.EnumerateArray().Select(e => e.GetString() ?? "isometric").ToList();
+                }
+                int w = root.TryGetProperty("width_px", out var wEl) && wEl.ValueKind == JsonValueKind.Number ? wEl.GetInt32() : 1280;
+                int h = root.TryGetProperty("height_px", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : 800;
+                bool applyColors = !root.TryGetProperty("apply_distinct_colors", out var acEl) || acEl.ValueKind != JsonValueKind.False;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.CaptureLabeledOverview(outDir, views, w, h, applyColors, targetPid);
             }
             else if (ctx.Request.HttpMethod == "POST" && path == "/execute")
             {

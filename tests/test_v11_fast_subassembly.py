@@ -114,7 +114,7 @@ def _make_mock_sw_env(
             self._dim = dim
             self._nxt = nxt
 
-        def GetDimension2(self, _idx: int) -> FakeDim:
+        def GetDimension2(self, _idx: int = 0) -> FakeDim:
             return self._dim
 
     disp2 = FakeDispDim(d2, None)

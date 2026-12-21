@@ -16,6 +16,7 @@ from sw_cad_ai.bridge.dotnet_bridge import (
 )
 from sw_cad_ai.bridge.solidworks_bridge import (
     BridgeStatus,
+    DialogEvent,
     SolidWorksBridge,
     WhatsWrongItem,
     _call_or_attr,
@@ -120,6 +121,7 @@ class ExecutionResult(BaseModel):
     whats_wrong_after: int | None = None
     new_whats_wrong_items: list[WhatsWrongItem] = Field(default_factory=list)
     rolled_back: bool = False
+    dialogs_detected: list[DialogEvent] = Field(default_factory=list)
     com_args_preview: dict[str, Any] = Field(default_factory=dict)
     message: str
 
