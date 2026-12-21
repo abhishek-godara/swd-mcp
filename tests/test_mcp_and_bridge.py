@@ -282,43 +282,26 @@ def test_default_connect_com_rot_fallback_and_fail_closed(monkeypatch: pytest.Mo
     with pytest.raises(RuntimeError, match="not running"):
         _default_connect_com(process_checker=lambda: False)
 
-    # 2. Running + GetActiveObject raises COM ROT error (-2147221021) -> falls back to Dispatch
-    fake_doc = SimpleNamespace(
-        GetTitle=lambda: "Bracket.SLDPRT",
-        GetPathName=lambda: r"D:\CAD\Bracket.SLDPRT",
-        GetType=lambda: 1,
-        LengthUnit=0,
-        ConfigurationManager=SimpleNamespace(
-            ActiveConfiguration=SimpleNamespace(Name="Default")
-        ),
-        Extension=SimpleNamespace(GetWhatsWrong=lambda: ([], [], [])),
-    )
-    fake_sw_app = SimpleNamespace(ActiveDoc=fake_doc)
-
+    # 2. Running + GetActiveObject raises COM ROT error (-2147221021) -> strictly refuses Dispatch
     def rot_miss(prog_id: str):
         get_active_calls.append(prog_id)
         raise pywintypes.com_error(-2147221021, "Operation unavailable", None, None)
 
-    def fake_dispatch(prog_id: str):
-        dispatch_calls.append(prog_id)
-        return fake_sw_app
-
     monkeypatch.setattr(win32com.client, "GetActiveObject", rot_miss)
-    monkeypatch.setattr(win32com.client, "Dispatch", fake_dispatch)
+    monkeypatch.setattr(win32com.client, "Dispatch", unexpected_call)
 
     bridge = SolidWorksBridge(process_checker=lambda: True)
-    insp = bridge.inspect_active_document()
-    assert insp.status == BridgeStatus.OK
-    assert insp.connected is True
-    assert insp.title == "Bracket.SLDPRT"
-    assert insp.whats_wrong_count == 0
+    insp_unavail = bridge.inspect_active_document()
+    assert insp_unavail.status == BridgeStatus.UNAVAILABLE
+    assert insp_unavail.connected is False
+    assert "refusing Dispatch" in insp_unavail.message
     assert get_active_calls == ["SldWorks.Application"]
-    assert dispatch_calls == ["SldWorks.Application"]
+    assert dispatch_calls == []
 
-    # 3. ROT fallback still remains strictly fail-closed on missing ActiveDoc or GetWhatsWrong failure
+    # 3. GetActiveObject remains strictly fail-closed on missing ActiveDoc or GetWhatsWrong failure
     monkeypatch.setattr(
         win32com.client,
-        "Dispatch",
+        "GetActiveObject",
         lambda _prog_id: SimpleNamespace(ActiveDoc=None),
     )
     blocked_no_doc = bridge.inspect_active_document()
@@ -332,7 +315,7 @@ def test_default_connect_com_rot_fallback_and_fail_closed(monkeypatch: pytest.Mo
 
     monkeypatch.setattr(
         win32com.client,
-        "Dispatch",
+        "GetActiveObject",
         lambda _prog_id: SimpleNamespace(
             ActiveDoc=SimpleNamespace(
                 GetTitle=lambda: "Bad.SLDPRT",
