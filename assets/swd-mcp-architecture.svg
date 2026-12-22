@@ -17,7 +17,7 @@
   <rect x="0.75" y="0.75" width="1278.5" height="388.5" rx="13.25" fill="none" stroke="#2e313b" stroke-width="1.5"/>
 
   <text x="56" y="46" fill="#9ca3af" font-family="ui-monospace, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="2.4">HOW IT WORKS</text>
-  <text x="1224" y="46" text-anchor="end" fill="#6b7280" font-family="ui-monospace, Consolas, monospace" font-size="12" letter-spacing="1.2">LOCAL STDIO · ZERO OPEN PORTS</text>
+  <text x="1224" y="46" text-anchor="end" fill="#6b7280" font-family="ui-monospace, Consolas, monospace" font-size="12" letter-spacing="1.2">LOCAL STDIO · OPT-IN REMOTE-SAFE</text>
 
   <!-- Card 1: Your AI -->
   <g transform="translate(56,82)">

@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-0ea5e9.svg?style=flat-square" alt="PolyForm Noncommercial 1.0.0" /></a>
-  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Offline%20%26%20.NET%208%20Build-22c55e.svg?style=flat-square" alt="Offline CI and .NET 8 Build" /></a>
-  <a href="#verified-vs-unverified"><img src="https://img.shields.io/badge/SolidWorks%202026-Verified%20Live-16a34a.svg?style=flat-square" alt="SolidWorks 2026 Verified Live" /></a>
-  <a href="./SECURITY.md"><img src="https://img.shields.io/badge/transport-Local%20stdio%20Only-f59e0b.svg?style=flat-square" alt="Local stdio Only" /></a>
-  <a href="#architecture--how-it-was-built"><img src="https://img.shields.io/badge/built%20with-Antigravity%20%26%20Swarms-6366f1.svg?style=flat-square" alt="Built with Antigravity and Swarms" /></a>
+  <a href="https://swd-mcp.ai.studio"><img src="https://img.shields.io/badge/website-swd--mcp.ai.studio-e11d48.svg?style=flat-square" alt="Interactive Website" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20NC%201.0-0ea5e9.svg?style=flat-square" alt="PolyForm Noncommercial 1.0.0" /></a>
+  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Offline%20Green-22c55e.svg?style=flat-square" alt="Offline CI and .NET 8 Build" /></a>
+  <a href="#verified-vs-unverified"><img src="https://img.shields.io/badge/SW%202026-Verified%20Live-16a34a.svg?style=flat-square" alt="SolidWorks 2026 Verified Live" /></a>
+  <a href="./SECURITY.md"><img src="https://img.shields.io/badge/mode-stdio%20%7C%20remote--safe-f59e0b.svg?style=flat-square" alt="Local stdio default or opt-in remote-safe HTTP" /></a>
 </p>
 
-**`swd-mcp` (`v3.2`)** is a source-available (**PolyForm Noncommercial 1.0.0** — free for individuals, students, hobbyists, and non-commercial research) SolidWorks MCP server pairing an **early-bound `.NET 8` STA sidecar** (referencing all **11** installed SolidWorks interop DLLs) with **closed-loop visual, geometric, and DOF verification** and hard session safety rails.
+**`swd-mcp` (`v3.3`)** is a source-available (**PolyForm Noncommercial 1.0.0** — free for individuals, students, hobbyists, and non-commercial research) SolidWorks MCP server pairing an **early-bound `.NET 8` STA sidecar** (referencing all **11** installed SolidWorks interop DLLs) with **closed-loop visual, geometric, and DOF verification** and hard session safety rails. Explore the interactive 3D demo, 8-client config generator, and Prompt Gallery at [**`swd-mcp.ai.studio`**](https://swd-mcp.ai.studio).
 
 > **Engineering Notice:** Solver outputs, heatmaps, and calculation receipts are **decision support only** — critical, load-bearing, or safety-relevant designs require review by a qualified/licensed engineer.
 
@@ -91,9 +91,9 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 - **Local redacted telemetry (opt-out):** Tool calls are written locally to `~/.swd_mcp/logs/sessions/<YYYY-MM-DD>/<session_id>.jsonl` with secret redaction. Override the path with `SWD_LOG_DIR`, or disable completely with `SWD_LOGGING=0`.
 
 > [!WARNING]
-> **Why Local `stdio` Only — Do Not Tunnel to Web ChatGPT / Claude.ai**
+> **Never Expose Unguarded Local `stdio` Over Public HTTP**
 >
-> A SolidWorks MCP server with `run_sw_python`, PID-locked Win32 GUI control, and file export is equivalent to **local code execution as your Windows user**. Exposing local MCP servers over HTTP or public tunnels (ngrok / `cloudflared` / remote connectors) turns prompt injection or DNS rebinding (see **CVE-2025-49596** class risks) into workstation RCE. Keep `swd-mcp` strictly on **local `stdio`** with desktop clients — read the full threat model in [**`SECURITY.md`**](./SECURITY.md).
+> Full desktop `swd-mcp` includes `run_sw_python`, Win32 GUI control, and file export — exposing an unguarded tunnel turns prompt injection or DNS rebinding (**CVE-2025-49596** class) into workstation RCE. Use **local `stdio`** for desktop clients, or use the separate hardened [**`--remote-safe` HTTP edition (`v3.3`)**](./docs/REMOTE_WEB_CHATBOT_SETUP.md) for web chatbots (strips 9 high-risk tools, enforces bearer auth + `Host`/`Origin` allowlists + `--allowed-dir` sandbox). Read the full threat model in [**`SECURITY.md`**](./SECURITY.md).
 
 ---
 
@@ -187,14 +187,14 @@ Registry & packaging manifests live at [`server.json`](./server.json), [`glama.j
 
 Every project below has real strengths and serves slightly different needs. Data reflects public GitHub documentation and snapshots as of December 2026:
 
-| Project | Stack / Binding | License | Tool Architecture | Verification & Safety | Notes |
-| --- | --- | --- | --- | --- | --- |
-| **`swd-mcp`** *(this repo)* | `.NET 8` early-bound STA (11 DLLs) + Python MCP | **PolyForm NC 1.0.0** | 54 eager + 248 catalog actions (14 workbenches) + 3,523 `swCommands_e` | Visual diffs, NumPy heatmaps, face/bore catalog, pairwise clearance, DOF wiggle, `1` SW / `<=2` tab / dialog / RAM rails, redacted JSONL logs | Active; SW 2026 verified live; local `stdio` only |
-| [`wzyn20051216/solidworks-automation-skill`](https://github.com/wzyn20051216/solidworks-automation-skill) | Python COM / .NET scripts + AI Skill | Check repo | Skill-guided routines (parts, assemblies, drawings, BOM, exports) | Validation loops + capability gating (`capabilities.yaml`) | Broad desktop CAD skill ecosystem (incl. AutoCAD) |
-| [`eyfel/mcp-server-solidworks`](https://github.com/eyfel/mcp-server-solidworks) *(SolidPilot)* | Python wrapper | AGPL-3.0 | Earlier flagship SolidWorks MCP | Historical reference only | **Archived read-only Dec 2, 2026**; moved to closed beta |
-| [`vespo92/SolidworksMCP-TS`](https://github.com/vespo92/SolidworksMCP-TS) | TypeScript / Node.js COM + VBA macros | Check repo | Hybrid direct COM + auto-generated VBA macros | Macro-driven execution | Good option for Node.js/TS teams |
-| [`andrewbartels1/SolidworksMCP-python`](https://github.com/andrewbartels1/SolidworksMCP-python) | Python + `pywin32` (late-bound) | Check repo | ~150+ flat MCP tools + async wrapper | `uvx ... selftest`, `install.ps1`, `on_demand` launch, Maker notes | Strong onboarding UX; larger flat tool list |
-| [`hjbaard/SolidWorks-MCP`](https://github.com/hjbaard/SolidWorks-MCP) | Python + `pywin32` (late-bound) | MIT | Parametric modeling MCP tools | Mass / volume / bounding-box checks | Lightweight Python MIT starting point |
+| Project | Stack / License | Tool Surface | Status & Highlights |
+| --- | --- | --- | --- |
+| **`swd-mcp`** *(this repo)* | `.NET 8` STA (11 DLLs) + Python · **PolyForm NC 1.0** | 54 eager (`45` remote-safe) + 248 actions + 3,523 `swCommands_e` | SW 2026 live-verified; heatmaps, diffs, DOF wiggle, safety rails, redacted logs |
+| [`wzyn20051216/solidworks-automation-skill`](https://github.com/wzyn20051216/solidworks-automation-skill) | Python COM / .NET + Skill | Skill-guided routines | Broad CAD skill suite (incl. AutoCAD) w/ capability gating |
+| [`eyfel/mcp-server-solidworks`](https://github.com/eyfel/mcp-server-solidworks) | Python wrapper · AGPL-3.0 | Earlier flagship MCP | **Archived Dec 2, 2026**; moved to closed beta |
+| [`vespo92/SolidworksMCP-TS`](https://github.com/vespo92/SolidworksMCP-TS) | TypeScript COM + VBA macros | Hybrid COM + macros | Good fit for Node.js/TS teams |
+| [`andrewbartels1/SolidworksMCP-python`](https://github.com/andrewbartels1/SolidworksMCP-python) | Python `pywin32` (late-bound) | ~150+ flat tools | Strong `uvx selftest` / `install.ps1` onboarding |
+| [`hjbaard/SolidWorks-MCP`](https://github.com/hjbaard/SolidWorks-MCP) | Python `pywin32` · MIT | Parametric modeling tools | Lightweight MIT starting point |
 
 ---
 

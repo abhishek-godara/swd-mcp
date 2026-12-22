@@ -6,7 +6,7 @@
 
 - **MCP Transport (`stdio` by default):** The Python MCP server (`swd-mcp`) communicates exclusively over local standard input/output (`stdio`). It opens **zero** public network ports and sends **zero** telemetry.
 - **Local `.NET 8` Sidecar (loopback only):** When enabled, `SwdMcp.DotNetBridge.exe` listens strictly on loopback (`http://127.0.0.1:8788/` by default, configurable via `SW_CAD_AI_DOTNET_URL`). Do **not** bind it to `0.0.0.0` or expose it via LAN forwarding.
-- **No Cloud Tunneling Shipped:** `swd-mcp` does **not** ship a public HTTP/SSE server, ngrok wrapper, or remote connector.
+- **Opt-In Remote-Safe HTTP Mode (`v3.3`):** For web chatbots (ChatGPT / Claude.ai / mobile), `swd-mcp serve --transport http --remote-safe --allowed-dir <CAD_FOLDER>` runs a separate hardened Streamable HTTP server (`45` tools; strips `run_sw_python`, raw Win32 `gui_*`, `uia_action`, `respond_sw_dialog`, and telemetry dump tools; enforces constant-time Bearer token auth, `Host`/`Origin` allowlists, and folder sandboxing). Unguarded `--transport http` refuses to start (exit code `2`). See [`docs/REMOTE_WEB_CHATBOT_SETUP.md`](./docs/REMOTE_WEB_CHATBOT_SETUP.md).
 
 ## Why You Must Not Tunnel `swd-mcp` Over Public HTTP
 
@@ -43,8 +43,8 @@ This is the same risk class highlighted by **CVE-2025-49596** (local MCP bridge 
 
 | Version | Security Fixes |
 | --- | --- |
-| `3.2.x` | Supported |
-| `< 3.2.0` | Upgrade to `3.2.x` |
+| `3.3.x` | Supported |
+| `< 3.3.0` | Upgrade to `3.3.x` |
 
 ## Reporting a Vulnerability
 
