@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/swd-mcp-hero.svg" alt="swd-mcp — Early-Bound .NET 8 SolidWorks MCP Server" width="100%" />
+  <img src="assets/swd-mcp-hero.png" alt="swd-mcp — SolidWorks MCP Server · Verified CAD Truth" width="100%" />
 </p>
 
 <p align="center">
