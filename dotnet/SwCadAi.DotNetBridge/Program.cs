@@ -23,6 +23,8 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
+        SolidWorksDriver.EnsurePerMonitorDpiAware();
+
         string prefix = args.Length > 0 && !string.IsNullOrWhiteSpace(args[0])
             ? args[0]
             : "http://127.0.0.1:8788/";
@@ -372,7 +374,8 @@ public static class Program
                 int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
                 int maxEl = int.TryParse(ctx.Request.QueryString["max_elements"], out int parsedM) ? parsedM : 120;
                 string? filter = ctx.Request.QueryString["filter"];
-                payload = driver.GetActivePmpState(pid, maxEl, filter);
+                long? hwnd = long.TryParse(ctx.Request.QueryString["hwnd"], out long parsedH) ? parsedH : null;
+                payload = driver.GetActivePmpState(pid, maxEl, filter, hwnd);
             }
             else if (ctx.Request.HttpMethod == "POST" && path == "/uia/action")
             {
@@ -386,7 +389,9 @@ public static class Program
                 string? ctype = root.TryGetProperty("control_type", out var ctEl) && ctEl.ValueKind == JsonValueKind.String ? ctEl.GetString() : null;
                 string? val = root.TryGetProperty("value", out var vEl) && vEl.ValueKind == JsonValueKind.String ? vEl.GetString() : null;
                 int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
-                payload = driver.UiaExecuteAction(op, name, aid, ctype, val, targetPid);
+                int? somId = root.TryGetProperty("som_id", out var somEl) && somEl.ValueKind == JsonValueKind.Number ? somEl.GetInt32() : null;
+                long? hwnd = root.TryGetProperty("hwnd", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt64() : null;
+                payload = driver.UiaExecuteAction(op, name, aid, ctype, val, targetPid, somId, hwnd);
             }
             else if (ctx.Request.HttpMethod == "POST" && path == "/gui/click")
             {
@@ -438,7 +443,75 @@ public static class Program
                 string outPath = root.GetProperty("output_path").GetString() ?? throw new InvalidOperationException("output_path required");
                 long? hwnd = root.TryGetProperty("hwnd", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt64() : null;
                 int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
-                payload = driver.GuiCaptureWindow(outPath, hwnd, targetPid);
+                bool includeSom = root.TryGetProperty("include_som", out var incEl) && incEl.ValueKind == JsonValueKind.True;
+                int maxElements = root.TryGetProperty("max_elements", out var maxEl) && maxEl.ValueKind == JsonValueKind.Number ? maxEl.GetInt32() : 120;
+                string? filter = root.TryGetProperty("filter", out var fEl) && fEl.ValueKind == JsonValueKind.String ? fEl.GetString() : null;
+                payload = driver.GuiCaptureWindow(outPath, hwnd, targetPid, includeSom, maxElements, filter);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/geometry-catalog")
+            {
+                string? comp = ctx.Request.QueryString["component_name"];
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                int maxFaces = int.TryParse(ctx.Request.QueryString["max_faces"], out int parsedF) ? parsedF : 200;
+                payload = driver.GetGeometryCatalog(string.IsNullOrWhiteSpace(comp) ? null : comp, pid, maxFaces);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/pairwise-clearances")
+            {
+                int? pid = int.TryParse(ctx.Request.QueryString["target_pid"], out int parsed) ? parsed : null;
+                double maxDist = double.TryParse(ctx.Request.QueryString["max_distance_mm"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsedD) ? parsedD : 25.0;
+                int maxPairs = int.TryParse(ctx.Request.QueryString["max_pairs"], out int parsedP) ? parsedP : 120;
+                payload = driver.MeasurePairwiseClearances(pid, maxDist, maxPairs);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/dof-wiggle")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string compName = root.GetProperty("component_name").GetString() ?? throw new InvalidOperationException("component_name required");
+                double stepMm = root.TryGetProperty("step_mm", out var smEl) && smEl.ValueKind == JsonValueKind.Number ? smEl.GetDouble() : 0.5;
+                double stepDeg = root.TryGetProperty("step_deg", out var sdEl) && sdEl.ValueKind == JsonValueKind.Number ? sdEl.GetDouble() : 2.0;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.TestComponentDofWiggle(compName, stepMm, stepDeg, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/swap-mate-entity")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string mateName = root.GetProperty("mate_name").GetString() ?? throw new InvalidOperationException("mate_name required");
+                int entityIndex = root.TryGetProperty("entity_index", out var eiEl) && eiEl.ValueKind == JsonValueKind.Number ? eiEl.GetInt32() : 0;
+                string compName = root.TryGetProperty("component_name", out var cnEl) && cnEl.ValueKind == JsonValueKind.String
+                    ? (cnEl.GetString() ?? "")
+                    : (root.GetProperty("comp_name").GetString() ?? "");
+                if (string.IsNullOrWhiteSpace(compName))
+                    throw new InvalidOperationException("component_name required");
+                string entityName = root.GetProperty("entity_name").GetString() ?? throw new InvalidOperationException("entity_name required");
+                string entityType = root.TryGetProperty("entity_type", out var etEl) && etEl.ValueKind == JsonValueKind.String ? (etEl.GetString() ?? "FACE") : "FACE";
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.SwapMateEntityLive(mateName, entityIndex, compName, entityName, entityType, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "POST" && path == "/motion-sweep")
+            {
+                using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                string body = await reader.ReadToEndAsync();
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                string driverName = root.GetProperty("driver_name").GetString() ?? throw new InvalidOperationException("driver_name required");
+                double startVal = root.GetProperty("start_val").GetDouble();
+                double endVal = root.GetProperty("end_val").GetDouble();
+                int steps = root.TryGetProperty("steps", out var stEl) && stEl.ValueKind == JsonValueKind.Number ? stEl.GetInt32() : 5;
+                string outputDir = root.TryGetProperty("output_dir", out var odEl) && odEl.ValueKind == JsonValueKind.String ? (odEl.GetString() ?? "") : "";
+                bool isAngle = !root.TryGetProperty("is_angle", out var iaEl) || iaEl.ValueKind != JsonValueKind.False;
+                int w = root.TryGetProperty("width_px", out var wEl) && wEl.ValueKind == JsonValueKind.Number ? wEl.GetInt32() : 1024;
+                int h = root.TryGetProperty("height_px", out var hEl) && hEl.ValueKind == JsonValueKind.Number ? hEl.GetInt32() : 640;
+                int? targetPid = root.TryGetProperty("target_pid", out var pidEl) && pidEl.ValueKind == JsonValueKind.Number ? pidEl.GetInt32() : null;
+                payload = driver.CaptureMotionSweep(driverName, startVal, endVal, steps, outputDir, isAngle, w, h, targetPid);
+            }
+            else if (ctx.Request.HttpMethod == "GET" && path == "/action-names")
+            {
+                payload = driver.GetRegisteredActionNames();
             }
             else if (ctx.Request.HttpMethod == "POST" && path == "/snapshot")
             {

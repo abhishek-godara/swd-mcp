@@ -245,7 +245,7 @@ def test_mcp_server_exposes_16_tools_and_senior_mentor_prompt(tmp_path: Path) ->
     server = create_server()
     tools = asyncio.run(server.list_tools())
     tool_names = {t.name for t in tools}
-    assert len(tool_names) == 40
+    assert len(tool_names) == 51
     assert {
         "ingest_knowledge_folder",
         "consult_design_guide",

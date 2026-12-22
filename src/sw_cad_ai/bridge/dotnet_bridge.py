@@ -499,6 +499,7 @@ class DotNetSolidWorksBridge:
         target_pid: int | None = None,
         max_elements: int = 120,
         filter_text: str | None = None,
+        hwnd: int | None = None,
     ) -> dict[str, Any]:
         """Walk the PID-locked Windows UI Automation tree of the active SolidWorks window/PMP."""
         try:
@@ -507,6 +508,8 @@ class DotNetSolidWorksBridge:
                 params["target_pid"] = int(target_pid)
             if filter_text:
                 params["filter"] = filter_text
+            if hwnd is not None:
+                params["hwnd"] = int(hwnd)
             qs = urllib.parse.urlencode(params)
             return self._request_json("GET", f"/uia/pmp?{qs}")
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
@@ -521,8 +524,10 @@ class DotNetSolidWorksBridge:
         control_type: str | None = None,
         value: str | None = None,
         target_pid: int | None = None,
+        som_id: int | None = None,
+        hwnd: int | None = None,
     ) -> dict[str, Any]:
-        """Execute click/set_value/toggle/select/expand on a PID-locked SolidWorks UIA element."""
+        """Execute click/double_click/right_click/focus/set_value/toggle/select/expand on a PID-locked SolidWorks UIA element."""
         try:
             return self._request_json(
                 "POST",
@@ -534,6 +539,8 @@ class DotNetSolidWorksBridge:
                     "control_type": control_type,
                     "value": value,
                     "target_pid": target_pid,
+                    "som_id": som_id,
+                    "hwnd": hwnd,
                 },
             )
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
@@ -604,16 +611,157 @@ class DotNetSolidWorksBridge:
         *,
         hwnd: int | None = None,
         target_pid: int | None = None,
+        include_som: bool = False,
+        max_elements: int = 120,
+        filter_text: str | None = None,
     ) -> dict[str, Any]:
-        """Last-resort PID-locked Win32 BMP window capture."""
+        """Last-resort PID-locked Win32 BMP window capture (writes companion .meta.json and optional SoM cache)."""
+        try:
+            payload: dict[str, Any] = {
+                "output_path": str(Path(output_path).resolve()),
+                "hwnd": hwnd,
+                "target_pid": target_pid,
+                "include_som": bool(include_som),
+                "max_elements": int(max_elements),
+            }
+            if filter_text:
+                payload["filter"] = filter_text
+            return self._request_json("POST", "/gui/capture", payload)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "captured": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def get_geometry_catalog(
+        self,
+        *,
+        component_name: str | None = None,
+        target_pid: int | None = None,
+        max_faces: int = 200,
+    ) -> dict[str, Any]:
+        """Enumerate exact B-Rep planar/cylindrical faces, circular edges, bbox, and COM in assembly world mm."""
+        try:
+            params: dict[str, str] = {"max_faces": str(int(max_faces))}
+            if component_name:
+                params["component_name"] = component_name
+            if target_pid is not None:
+                params["target_pid"] = str(int(target_pid))
+            qs = urllib.parse.urlencode(params)
+            return self._request_json("GET", f"/geometry-catalog?{qs}")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def measure_pairwise_clearances(
+        self,
+        *,
+        target_pid: int | None = None,
+        max_distance_mm: float = 25.0,
+        max_pairs: int = 120,
+    ) -> dict[str, Any]:
+        """Compute exact closest distances (mm) between nearby resolved assembly component pairs."""
+        try:
+            params: dict[str, str] = {
+                "max_distance_mm": str(float(max_distance_mm)),
+                "max_pairs": str(int(max_pairs)),
+            }
+            if target_pid is not None:
+                params["target_pid"] = str(int(target_pid))
+            qs = urllib.parse.urlencode(params)
+            return self._request_json("GET", f"/pairwise-clearances?{qs}", timeout_sec=max(self.timeout_sec, 45.0))
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "pairs": [], "message": f".NET sidecar unreachable: {exc}"}
+
+    def test_dof_wiggle(
+        self,
+        component_name: str,
+        *,
+        step_mm: float = 0.5,
+        step_deg: float = 2.0,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Empirically nudge a component along ±X/±Y/±Z/±Rx/±Ry/±Rz and restore its original Transform2."""
         try:
             return self._request_json(
                 "POST",
-                "/gui/capture",
-                {"output_path": str(Path(output_path).resolve()), "hwnd": hwnd, "target_pid": target_pid},
+                "/dof-wiggle",
+                {
+                    "component_name": component_name,
+                    "step_mm": float(step_mm),
+                    "step_deg": float(step_deg),
+                    "target_pid": target_pid,
+                },
+                timeout_sec=max(self.timeout_sec, 45.0),
             )
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-            return {"status": "unavailable", "captured": False, "message": f".NET sidecar unreachable: {exc}"}
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def swap_mate_entity_live(
+        self,
+        mate_name: str,
+        entity_index: int,
+        component_name: str,
+        entity_name: str,
+        *,
+        entity_type: str = "FACE",
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Replace one entity reference of an existing assembly mate with automatic rollback on regression."""
+        try:
+            return self._request_json(
+                "POST",
+                "/swap-mate-entity",
+                {
+                    "mate_name": mate_name,
+                    "entity_index": int(entity_index),
+                    "component_name": component_name,
+                    "entity_name": entity_name,
+                    "entity_type": entity_type,
+                    "target_pid": target_pid,
+                },
+                timeout_sec=max(self.timeout_sec, 30.0),
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "message": f".NET sidecar unreachable: {exc}"}
+
+    def capture_motion_sweep(
+        self,
+        driver_name: str,
+        start_val: float,
+        end_val: float,
+        *,
+        steps: int = 5,
+        output_dir: str | Path = "",
+        is_angle: bool = True,
+        width_px: int = 1024,
+        height_px: int = 640,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Sweep a driving mate, dimension, or global variable, check interferences, save frames, and restore."""
+        try:
+            resolved_dir = str(Path(output_dir).resolve()) if output_dir else ""
+            return self._request_json(
+                "POST",
+                "/motion-sweep",
+                {
+                    "driver_name": driver_name,
+                    "start_val": float(start_val),
+                    "end_val": float(end_val),
+                    "steps": int(steps),
+                    "output_dir": resolved_dir,
+                    "is_angle": bool(is_angle),
+                    "width_px": int(width_px),
+                    "height_px": int(height_px),
+                    "target_pid": target_pid,
+                },
+                timeout_sec=max(self.timeout_sec, 60.0),
+            )
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "sldworks_running": False, "connected": False, "frames": [], "message": f".NET sidecar unreachable: {exc}"}
+
+    def get_dotnet_action_names(self) -> dict[str, Any]:
+        """Fetch all Wave 1 registered C# action names (Geometry Truth + DomainsCad + Addins)."""
+        try:
+            return self._request_json("GET", "/action-names")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            return {"status": "unavailable", "count": 0, "action_names": [], "message": f".NET sidecar unreachable: {exc}"}
 
     def snapshot_assembly(self, *, target_pid: int | None = None) -> dict[str, Any]:
         """Capture baseline assembly Transform2/mate/GetWhatsWrong snapshot for live diffing."""

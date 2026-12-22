@@ -45,11 +45,16 @@ If impossible → **stop, state the exact physical limit and conflict, and propo
 
 ## 4. Speed-First 5-Tier `swd-mcp` Control Ladder
 Use the fastest deterministic layer that can perform the task accurately:
-1. **Typed COM / `.NET` sidecar tools** (`execute_solidworks_action`, `execute_solidworks_batch` — 105 catalog actions; `snapshot_assembly`, `assembly_diff`)
+1. **Typed COM / `.NET` sidecar tools** (`execute_solidworks_action`, `execute_solidworks_batch` — **248** catalog actions across **14** workbenches; **51** eager MCP doors incl. `get_geometry_catalog`, `measure_pairwise_clearances`, `test_dof_wiggle`, `swap_mate_entity_live`, `capture_motion_sweep`, `snapshot_assembly`, `assembly_diff`)
 2. **All `3,523` SolidWorks menu/toolbar commands** (`discover_sw_commands` → `run_sw_command`)
-3. **PID-locked Windows UI Automation** (`get_active_pmp_state`, `uia_action` for PropertyManagerPages, dialogs, Task Pane, ribbon, trees)
-4. **PID-locked Win32 GUI input** (`gui_click_grounded`, `gui_drag_grounded`, `gui_send_keys`, `gui_capture_window`) **strictly as last resort**
+3. **PID-locked Windows UI Automation** (`get_active_pmp_state`, `uia_action` with `som_id` Set-of-Mark targeting for PropertyManagerPages, dialogs, Task Pane, ribbon, trees)
+4. **PID-locked, DPI-aware Win32 GUI input** (`gui_click_grounded`, `gui_drag_grounded`, `gui_send_keys`, `gui_capture_window` with `include_som=True` + `annotate_som_overlay`) **strictly as last resort**
 5. **Guarded COM escape hatch** (`run_sw_python` — enforces `1` `SLDWORKS.exe`, blocks `Dispatch`) for any API method not yet wrapped
+
+### Visual Perception Pack (Option C)
+- **Normal edits:** `annotate_contact_sheet`, `capture_labeled_overview`, `capture_mate_focus`, `compare_visual_diff`, `compare_side_by_side`, `annotate_som_overlay`
+- **Print / fit checks (on demand):** `render_dfam_heatmap` (`overhang`, `wall_thickness`, `clearance`, `combined`), `analyze_mesh_clearance` — auto-delete temp exports when done
+- **Never eyeball millimeters from pixels:** Always pair views with `get_geometry_catalog`, `measure_pairwise_clearances`, and `test_dof_wiggle`
 
 ---
 

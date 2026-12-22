@@ -15,7 +15,7 @@ from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG
 
 def test_catalog_contains_batch4_actions() -> None:
     names = {act.name for act in SOLIDWORKS_ACTION_CATALOG}
-    assert len(SOLIDWORKS_ACTION_CATALOG) == 105
+    assert len(SOLIDWORKS_ACTION_CATALOG) == 248
     assert {
         "generate_spur_gear",
         "generate_helical_spring",

@@ -16,6 +16,34 @@ public sealed partial class SolidWorksDriver
 
     private AssemblySnapshotState? _lastAssemblySnapshot;
 
+    private static readonly string[] GeometryTruthActionNames =
+    {
+        "get_geometry_catalog",
+        "measure_pairwise_clearances",
+        "test_dof_wiggle",
+        "swap_mate_entity_live",
+        "capture_motion_sweep",
+    };
+
+    public static IReadOnlyList<string> GetGeometryTruthActionNames() => GeometryTruthActionNames;
+
+    public Dictionary<string, object?> GetRegisteredActionNames()
+    {
+        var gt = GetGeometryTruthActionNames();
+        var dc = GetDomainsCadActionNames();
+        var ad = GetAddinsActionNames();
+        var combined = gt.Concat(dc).Concat(ad).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        return new()
+        {
+            ["status"] = "ok",
+            ["count"] = combined.Count,
+            ["geometry_truth_count"] = gt.Count,
+            ["domains_cad_count"] = dc.Count,
+            ["addins_count"] = ad.Count,
+            ["action_names"] = combined,
+        };
+    }
+
     public Dictionary<string, object?> SnapshotAssembly(int? targetPid = null)
         => _staQueue.Invoke<Dictionary<string, object?>>(() =>
         {
@@ -709,7 +737,11 @@ public sealed partial class SolidWorksDriver
                     _boundPid);
 
             case "get_active_pmp_state":
-                return GetActivePmpState(_boundPid, GetInt(p, "max_elements", 120), GetString(p, "filter_text"));
+                return GetActivePmpState(
+                    _boundPid,
+                    GetInt(p, "max_elements", 120),
+                    GetString(p, "filter_text") ?? GetString(p, "filter"),
+                    p.ContainsKey("hwnd") ? (long)GetDouble(p, "hwnd", 0) : null);
 
             case "uia_action":
                 return UiaExecuteAction(
@@ -718,7 +750,9 @@ public sealed partial class SolidWorksDriver
                     GetString(p, "automation_id"),
                     GetString(p, "control_type"),
                     GetString(p, "value"),
-                    _boundPid);
+                    _boundPid,
+                    p.ContainsKey("som_id") ? GetInt(p, "som_id", 0) : null,
+                    p.ContainsKey("hwnd") ? (long)GetDouble(p, "hwnd", 0) : null);
 
             case "gui_click_grounded":
                 return GuiClickGrounded(
@@ -747,7 +781,10 @@ public sealed partial class SolidWorksDriver
                 return GuiCaptureWindow(
                     GetString(p, "output_path") ?? throw new InvalidOperationException("output_path required."),
                     p.ContainsKey("hwnd") ? (long)GetDouble(p, "hwnd", 0) : null,
-                    _boundPid);
+                    _boundPid,
+                    GetBool(p, "include_som", false),
+                    GetInt(p, "max_elements", 120),
+                    GetString(p, "filter_text") ?? GetString(p, "filter"));
 
             case "capture_visual":
             {
@@ -756,7 +793,15 @@ public sealed partial class SolidWorksDriver
             }
 
             default:
+            {
+                var gtRes = TryDispatchGeometryTruthAction(swApp, doc, action, p);
+                if (gtRes is not null) return gtRes;
+                var dcRes = TryDispatchDomainsCadAction(swApp, doc, action, p);
+                if (dcRes is not null) return dcRes;
+                var adRes = TryDispatchAddinsAction(swApp, doc, action, p);
+                if (adRes is not null) return adRes;
                 throw new NotSupportedException($"Action '{action}' is not supported in .NET driver. Use run_sw_command (swCommands_e) or POST /run-python.");
+            }
         }
     }
 

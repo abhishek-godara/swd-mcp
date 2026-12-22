@@ -17,7 +17,7 @@ def test_mcp_exposes_all_40_human_parity_tools() -> None:
     mcp = create_server()
     tools = asyncio.run(mcp.list_tools())
     names = {t.name for t in tools}
-    assert len(names) == 40
+    assert len(names) == 51
     assert {
         "discover_sw_commands",
         "run_sw_command",

@@ -179,6 +179,17 @@ def test_mcp_server_exposes_16_tools_and_runs_end_to_end(tmp_path: Path) -> None
         "capture_solidworks_visual",
         "consult_engineering_brain",
         "cache_engineering_knowledge",
+        "get_geometry_catalog",
+        "measure_pairwise_clearances",
+        "test_dof_wiggle",
+        "swap_mate_entity_live",
+        "capture_motion_sweep",
+        "annotate_contact_sheet",
+        "annotate_som_overlay",
+        "compare_visual_diff",
+        "compare_side_by_side",
+        "render_dfam_heatmap",
+        "analyze_mesh_clearance",
     }
 
     # 1. clarify_design_intent

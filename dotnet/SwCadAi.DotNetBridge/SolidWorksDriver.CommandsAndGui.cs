@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Windows.Automation;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swcommands;
@@ -13,17 +15,86 @@ public sealed record SwCommandEntry(
     string Category);
 
 public sealed record UiaNodeDto(
-    string Name,
-    string ControlType,
-    string AutomationId,
-    string ClassName,
-    bool IsEnabled,
-    string? Value,
-    double[] BoundingRect);
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("control_type")] string ControlType,
+    [property: JsonPropertyName("automation_id")] string AutomationId,
+    [property: JsonPropertyName("class_name")] string ClassName,
+    [property: JsonPropertyName("is_enabled")] bool IsEnabled,
+    [property: JsonPropertyName("value")] string? Value,
+    [property: JsonPropertyName("bounding_rect")] double[] BoundingRect,
+    [property: JsonPropertyName("som_id")] int SomId = 0,
+    [property: JsonPropertyName("client_rect")] int[]? ClientRect = null);
 
 public sealed partial class SolidWorksDriver
 {
+    private const int GuiCoordClampMarginPx = 64;
+    private static readonly IntPtr DpiAwarenessContextPerMonitorAwareV2 = new(-4);
+    private static readonly object DpiInitLock = new();
+    private static bool _dpiInitAttempted;
+    private static string _dpiAwarenessMode = "uninitialized";
+    private static readonly JsonSerializerOptions MetaJsonOpts = new() { WriteIndented = true };
+
+    private sealed record CachedUiaNode(
+        UiaNodeDto Dto,
+        int[] RuntimeId,
+        int CenterScreenX,
+        int CenterScreenY,
+        bool HasScreenCenter);
+
+    private readonly object _uiaCacheLock = new();
+    private readonly Dictionary<long, Dictionary<int, CachedUiaNode>> _uiaSomCacheByHwnd = new();
+
     private static readonly Lazy<List<SwCommandEntry>> AllSwCommands = new(LoadAllSwCommands);
+
+    /// <summary>
+    /// Enables Per-Monitor v2 DPI awareness once per process with safe fallback to SetProcessDPIAware.
+    /// Must run before Win32 rect queries, UIA walks, captures, or grounded mouse input.
+    /// </summary>
+    internal static void EnsurePerMonitorDpiAware()
+    {
+        lock (DpiInitLock)
+        {
+            if (_dpiInitAttempted) return;
+            _dpiInitAttempted = true;
+
+            try
+            {
+                if (SetProcessDpiAwarenessContext(DpiAwarenessContextPerMonitorAwareV2))
+                {
+                    _dpiAwarenessMode = "per_monitor_v2";
+                    return;
+                }
+                int lastErr = Marshal.GetLastWin32Error();
+                if (lastErr == 5 /* ERROR_ACCESS_DENIED: already locked by manifest/host */)
+                {
+                    _dpiAwarenessMode = "already_set";
+                    return;
+                }
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+
+            try
+            {
+                _dpiAwarenessMode = SetProcessDPIAware() ? "system_dpi_aware_fallback" : "already_set_or_denied";
+            }
+            catch (EntryPointNotFoundException)
+            {
+                _dpiAwarenessMode = "unsupported";
+            }
+            catch (DllNotFoundException)
+            {
+                _dpiAwarenessMode = "unsupported";
+            }
+        }
+    }
+
+    internal static double GetWindowDpiScale(IntPtr hwnd, out int dpi)
+    {
+        EnsurePerMonitorDpiAware();
+        dpi = DialogWatchdog.QueryWindowDpi(hwnd);
+        return Math.Round(dpi / 96.0, 4);
+    }
 
     private static List<SwCommandEntry> LoadAllSwCommands()
     {
@@ -165,21 +236,100 @@ public sealed partial class SolidWorksDriver
 
     // --- Real Windows UI Automation (PID-locked to SolidWorks) ---
 
-    public Dictionary<string, object?> GetActivePmpState(int? targetPid = null, int maxElements = 120, string? filterText = null)
+    public Dictionary<string, object?> GetActivePmpState(
+        int? targetPid = null,
+        int maxElements = 120,
+        string? filterText = null,
+        long? hwnd = null)
     {
-        var (hwnd, pid, err) = ResolveOwnedHwnd(null, targetPid);
-        if (hwnd == IntPtr.Zero)
+        EnsurePerMonitorDpiAware();
+        var (h, pid, err) = ResolveOwnedHwnd(hwnd, targetPid);
+        if (h == IntPtr.Zero)
             return new() { ["status"] = "unavailable", ["available"] = false, ["message"] = err };
+
+        DialogWatchdog.TryGetWindowBounds(
+            h,
+            out int[] windowRect,
+            out int[] clientRect,
+            out int[] clientOffsetXy,
+            out int[] clientScreenOrigin,
+            out int dpi,
+            out double dpiScale);
+
+        if (!TryCollectUiaSnapshot(
+                h,
+                maxElements,
+                filterText,
+                clientScreenOrigin[0],
+                clientScreenOrigin[1],
+                out var nodes,
+                out string title,
+                out string uiaErr))
+        {
+            return new()
+            {
+                ["status"] = uiaErr.StartsWith("AutomationElement.FromHandle", StringComparison.Ordinal) ? "unavailable" : "blocked",
+                ["available"] = false,
+                ["hwnd"] = h.ToInt64(),
+                ["pid"] = pid,
+                ["dpi"] = dpi,
+                ["dpi_scale"] = dpiScale,
+                ["dpi_awareness"] = _dpiAwarenessMode,
+                ["window_rect"] = windowRect,
+                ["client_rect"] = clientRect,
+                ["client_origin_screen"] = clientScreenOrigin,
+                ["client_offset_xy"] = clientOffsetXy,
+                ["message"] = uiaErr,
+            };
+        }
+
+        return new()
+        {
+            ["status"] = "ok",
+            ["available"] = true,
+            ["hwnd"] = h.ToInt64(),
+            ["pid"] = pid,
+            ["title"] = title,
+            ["dpi"] = dpi,
+            ["dpi_scale"] = dpiScale,
+            ["dpi_awareness"] = _dpiAwarenessMode,
+            ["window_rect"] = windowRect,
+            ["client_rect"] = clientRect,
+            ["client_origin_screen"] = clientScreenOrigin,
+            ["client_offset_xy"] = clientOffsetXy,
+            ["element_count"] = nodes.Count,
+            ["elements"] = nodes,
+            ["message"] = $"Collected {nodes.Count} visible UIA element(s) from SolidWorks HWND {h.ToInt64()} (dpi={dpi}, scale={dpiScale:0.##}).",
+        };
+    }
+
+    private bool TryCollectUiaSnapshot(
+        IntPtr hwnd,
+        int maxElements,
+        string? filterText,
+        int clientOriginX,
+        int clientOriginY,
+        out List<UiaNodeDto> nodes,
+        out string title,
+        out string error)
+    {
+        nodes = new List<UiaNodeDto>();
+        title = "";
+        error = "";
 
         try
         {
             var root = AutomationElement.FromHandle(hwnd);
             if (root is null)
-                return new() { ["status"] = "unavailable", ["available"] = false, ["hwnd"] = hwnd.ToInt64(), ["message"] = "AutomationElement.FromHandle returned null." };
+            {
+                error = "AutomationElement.FromHandle returned null.";
+                return false;
+            }
 
+            title = root.Current.Name ?? "";
             string filter = (filterText ?? "").Trim().ToLowerInvariant();
             int cap = Math.Clamp(maxElements, 1, 500);
-            var nodes = new List<UiaNodeDto>();
+            var cache = new Dictionary<int, CachedUiaNode>();
             var stack = new Stack<(AutomationElement El, int Depth)>();
             stack.Push((root, 0));
 
@@ -197,7 +347,7 @@ public sealed partial class SolidWorksDriver
                         string ctype = cur.ControlType?.ProgrammaticName?.Replace("ControlType.", "") ?? "";
                         string aid = cur.AutomationId ?? "";
                         string cls = cur.ClassName ?? "";
-                        bool isInteractive = ctype is "Button" or "Edit" or "CheckBox" or "RadioButton" or "ComboBox" or "ListItem" or "TreeItem" or "TabItem" or "Slider" or "Spinner" or "MenuItem" or "Text";
+                        bool isInteractive = ctype is "Button" or "Edit" or "CheckBox" or "RadioButton" or "ComboBox" or "ListItem" or "TreeItem" or "TabItem" or "Slider" or "Spinner" or "MenuItem" or "Text" or "Hyperlink" or "SplitButton";
 
                         if (isInteractive && (name.Length > 0 || aid.Length > 0 || ctype is "Edit" or "ComboBox"))
                         {
@@ -208,8 +358,31 @@ public sealed partial class SolidWorksDriver
                             {
                                 string? val = TryReadUiaValue(el);
                                 var r = cur.BoundingRectangle;
-                                double[] rect = double.IsInfinity(r.Left) ? Array.Empty<double>() : new[] { r.Left, r.Top, r.Width, r.Height };
-                                nodes.Add(new UiaNodeDto(name, ctype, aid, cls, cur.IsEnabled, val, rect));
+                                bool hasRect = IsValidUiaRect(r);
+                                double[] screenRect = hasRect
+                                    ? new[] { Math.Round(r.Left, 1), Math.Round(r.Top, 1), Math.Round(r.Width, 1), Math.Round(r.Height, 1) }
+                                    : Array.Empty<double>();
+                                int[] elClientRect = hasRect
+                                    ? new[]
+                                    {
+                                        (int)Math.Round(r.Left - clientOriginX),
+                                        (int)Math.Round(r.Top - clientOriginY),
+                                        (int)Math.Round(r.Width),
+                                        (int)Math.Round(r.Height),
+                                    }
+                                    : Array.Empty<int>();
+
+                                int somId = nodes.Count + 1;
+                                var dto = new UiaNodeDto(name, ctype, aid, cls, cur.IsEnabled, val, screenRect, somId, elClientRect);
+                                nodes.Add(dto);
+
+                                int[] runtimeId;
+                                try { runtimeId = el.GetRuntimeId() ?? Array.Empty<int>(); }
+                                catch { runtimeId = Array.Empty<int>(); }
+
+                                int cx = hasRect ? (int)Math.Round(r.Left + r.Width / 2.0) : 0;
+                                int cy = hasRect ? (int)Math.Round(r.Top + r.Height / 2.0) : 0;
+                                cache[somId] = new CachedUiaNode(dto, runtimeId, cx, cy, hasRect);
                             }
                         }
                     }
@@ -223,21 +396,16 @@ public sealed partial class SolidWorksDriver
                 catch { /* transient UIA element disappeared */ }
             }
 
-            return new()
+            lock (_uiaCacheLock)
             {
-                ["status"] = "ok",
-                ["available"] = true,
-                ["hwnd"] = hwnd.ToInt64(),
-                ["pid"] = pid,
-                ["title"] = root.Current.Name ?? "",
-                ["element_count"] = nodes.Count,
-                ["elements"] = nodes,
-                ["message"] = $"Collected {nodes.Count} visible UIA element(s) from SolidWorks HWND {hwnd.ToInt64()}.",
-            };
+                _uiaSomCacheByHwnd[hwnd.ToInt64()] = cache;
+            }
+            return true;
         }
         catch (Exception ex)
         {
-            return new() { ["status"] = "blocked", ["available"] = false, ["hwnd"] = hwnd.ToInt64(), ["message"] = $"UIA walk failed: {ex.Message}" };
+            error = $"UIA walk failed: {ex.Message}";
+            return false;
         }
     }
 
@@ -247,28 +415,130 @@ public sealed partial class SolidWorksDriver
         string? automationId = null,
         string? controlType = null,
         string? value = null,
-        int? targetPid = null)
+        int? targetPid = null,
+        int? somId = null,
+        long? hwnd = null)
     {
-        var (hwnd, pid, err) = ResolveOwnedHwnd(null, targetPid);
-        if (hwnd == IntPtr.Zero)
+        EnsurePerMonitorDpiAware();
+        var (h, pid, err) = ResolveOwnedHwnd(hwnd, targetPid);
+        if (h == IntPtr.Zero)
             return new() { ["status"] = "blocked", ["message"] = err };
+
+        DialogWatchdog.TryGetWindowBounds(
+            h,
+            out int[] windowRect,
+            out _,
+            out _,
+            out int[] clientScreenOrigin,
+            out int dpi,
+            out double dpiScale);
+
+        string op = (operation ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(op))
+            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = "operation is required." };
 
         try
         {
-            var root = AutomationElement.FromHandle(hwnd);
+            var root = AutomationElement.FromHandle(h);
             if (root is null)
-                return new() { ["status"] = "blocked", ["message"] = "Could not attach UIA root to SolidWorks window." };
+                return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = "Could not attach UIA root to SolidWorks window." };
 
-            var target = FindUiaElement(root, name, automationId, controlType);
-            if (target is null)
-                return new()
+            AutomationElement? target;
+            CachedUiaNode? cachedNode = null;
+            if (somId.HasValue)
+            {
+                if (somId.Value <= 0)
+                    return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"Invalid som_id {somId.Value}; som_id is 1-based." };
+
+                int cachedCount = 0;
+                lock (_uiaCacheLock)
                 {
-                    ["status"] = "blocked",
-                    ["hwnd"] = hwnd.ToInt64(),
-                    ["message"] = $"No UIA element matched name='{name}', automation_id='{automationId}', control_type='{controlType}'.",
-                };
+                    if (_uiaSomCacheByHwnd.TryGetValue(h.ToInt64(), out var map))
+                    {
+                        cachedCount = map.Count;
+                        map.TryGetValue(somId.Value, out cachedNode);
+                    }
+                }
 
-            string op = operation.Trim().ToLowerInvariant();
+                if (cachedNode is null)
+                {
+                    return new()
+                    {
+                        ["status"] = "blocked",
+                        ["hwnd"] = h.ToInt64(),
+                        ["som_id"] = somId.Value,
+                        ["message"] = $"No cached SoM element {somId.Value} for HWND {h.ToInt64()} (cached_count={cachedCount}). Call get_active_pmp_state or gui_capture_window(include_som=true) first.",
+                    };
+                }
+
+                target = FindUiaElementByCache(root, cachedNode);
+                if (target is null && op is "click" or "invoke" or "double_click" or "right_click"
+                    && TryGetSafeCachedScreenCenter(cachedNode, windowRect, clientScreenOrigin, out int fallbackX, out int fallbackY))
+                {
+                    SetForegroundWindow(h);
+                    Thread.Sleep(40);
+                    bool rightBtn = op == "right_click";
+                    bool dblClick = op == "double_click";
+                    SendMouseClickScreen(fallbackX, fallbackY, rightButton: rightBtn, doubleClick: dblClick);
+                    return new()
+                    {
+                        ["status"] = "ok",
+                        ["operation"] = op,
+                        ["hwnd"] = h.ToInt64(),
+                        ["pid"] = pid,
+                        ["som_id"] = somId.Value,
+                        ["name"] = cachedNode.Dto.Name,
+                        ["via"] = "CachedSomBoundsClick",
+                        ["x"] = fallbackX,
+                        ["y"] = fallbackY,
+                        ["dpi"] = dpi,
+                        ["dpi_scale"] = dpiScale,
+                    };
+                }
+
+                if (target is null)
+                {
+                    return new()
+                    {
+                        ["status"] = "blocked",
+                        ["hwnd"] = h.ToInt64(),
+                        ["som_id"] = somId.Value,
+                        ["message"] = $"Cached SoM element {somId.Value} ('{cachedNode.Dto.Name}') is no longer available in HWND {h.ToInt64()}. Refresh the snapshot.",
+                    };
+                }
+            }
+            else
+            {
+                target = FindUiaElement(root, name, automationId, controlType);
+                if (target is null)
+                    return new()
+                    {
+                        ["status"] = "blocked",
+                        ["hwnd"] = h.ToInt64(),
+                        ["message"] = $"No UIA element matched name='{name}', automation_id='{automationId}', control_type='{controlType}'.",
+                    };
+            }
+
+            string targetName = "";
+            try { targetName = target.Current.Name ?? ""; } catch { targetName = cachedNode?.Dto.Name ?? ""; }
+
+            Dictionary<string, object?> MakeOk(string via)
+            {
+                var res = new Dictionary<string, object?>
+                {
+                    ["status"] = "ok",
+                    ["operation"] = op,
+                    ["hwnd"] = h.ToInt64(),
+                    ["pid"] = pid,
+                    ["name"] = targetName,
+                    ["via"] = via,
+                    ["dpi"] = dpi,
+                    ["dpi_scale"] = dpiScale,
+                };
+                if (somId.HasValue) res["som_id"] = somId.Value;
+                return res;
+            }
+
             switch (op)
             {
                 case "click":
@@ -277,27 +547,54 @@ public sealed partial class SolidWorksDriver
                     if (target.TryGetCurrentPattern(InvokePattern.Pattern, out object invObj) && invObj is InvokePattern inv)
                     {
                         inv.Invoke();
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name, ["via"] = "InvokePattern" };
+                        return MakeOk("InvokePattern");
                     }
                     if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selObj) && selObj is SelectionItemPattern sel)
                     {
                         sel.Select();
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name, ["via"] = "SelectionItemPattern" };
+                        return MakeOk("SelectionItemPattern");
                     }
                     if (target.TryGetCurrentPattern(TogglePattern.Pattern, out object togObj) && togObj is TogglePattern tog)
                     {
                         tog.Toggle();
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name, ["via"] = "TogglePattern" };
+                        return MakeOk("TogglePattern");
                     }
-                    var r = target.Current.BoundingRectangle;
-                    if (!double.IsInfinity(r.Left) && r.Width > 0 && r.Height > 0)
+                    if (TryGetElementScreenCenter(target, out int sx, out int sy))
                     {
-                        int sx = (int)(r.Left + r.Width / 2.0);
-                        int sy = (int)(r.Top + r.Height / 2.0);
+                        SetForegroundWindow(h);
+                        Thread.Sleep(40);
                         SendMouseClickScreen(sx, sy, rightButton: false, doubleClick: false);
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name, ["via"] = "BoundingRectClick", ["x"] = sx, ["y"] = sy };
+                        var res = MakeOk("BoundingRectClick");
+                        res["x"] = sx;
+                        res["y"] = sy;
+                        return res;
                     }
-                    return new() { ["status"] = "blocked", ["message"] = $"Element '{target.Current.Name}' supports neither Invoke/Select/Toggle nor clickable bounds." };
+                    return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"Element '{targetName}' supports neither Invoke/Select/Toggle nor clickable bounds." };
+                }
+
+                case "double_click":
+                case "right_click":
+                {
+                    if (!TryGetElementScreenCenter(target, out int sx, out int sy))
+                    {
+                        if (cachedNode is null || !TryGetSafeCachedScreenCenter(cachedNode, windowRect, clientScreenOrigin, out sx, out sy))
+                            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"Element '{targetName}' has no clickable bounding rectangle." };
+                    }
+                    SetForegroundWindow(h);
+                    Thread.Sleep(40);
+                    SendMouseClickScreen(sx, sy, rightButton: op == "right_click", doubleClick: op == "double_click");
+                    var res = MakeOk(op == "right_click" ? "BoundingRectRightClick" : "BoundingRectDoubleClick");
+                    res["x"] = sx;
+                    res["y"] = sy;
+                    return res;
+                }
+
+                case "focus":
+                {
+                    SetForegroundWindow(h);
+                    Thread.Sleep(20);
+                    target.SetFocus();
+                    return MakeOk("SetFocus");
                 }
 
                 case "set_value":
@@ -305,11 +602,17 @@ public sealed partial class SolidWorksDriver
                     if (target.TryGetCurrentPattern(ValuePattern.Pattern, out object vpObj) && vpObj is ValuePattern vp)
                     {
                         vp.SetValue(value ?? "");
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name, ["value"] = value ?? "" };
+                        var res = MakeOk("ValuePattern");
+                        res["value"] = value ?? "";
+                        return res;
                     }
+                    SetForegroundWindow(h);
+                    Thread.Sleep(20);
                     target.SetFocus();
                     SendUnicodeText(value ?? "");
-                    return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name, ["via"] = "SetFocus+SendInput", ["value"] = value ?? "" };
+                    var resFallback = MakeOk("SetFocus+SendInput");
+                    resFallback["value"] = value ?? "";
+                    return resFallback;
                 }
 
                 case "toggle":
@@ -317,9 +620,11 @@ public sealed partial class SolidWorksDriver
                     if (target.TryGetCurrentPattern(TogglePattern.Pattern, out object togObj) && togObj is TogglePattern tog)
                     {
                         tog.Toggle();
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name, ["toggle_state"] = tog.Current.ToggleState.ToString() };
+                        var res = MakeOk("TogglePattern");
+                        res["toggle_state"] = tog.Current.ToggleState.ToString();
+                        return res;
                     }
-                    return new() { ["status"] = "blocked", ["message"] = $"Element '{target.Current.Name}' does not support TogglePattern." };
+                    return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"Element '{targetName}' does not support TogglePattern." };
                 }
 
                 case "select":
@@ -327,9 +632,9 @@ public sealed partial class SolidWorksDriver
                     if (target.TryGetCurrentPattern(SelectionItemPattern.Pattern, out object selObj) && selObj is SelectionItemPattern sel)
                     {
                         sel.Select();
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name };
+                        return MakeOk("SelectionItemPattern");
                     }
-                    return new() { ["status"] = "blocked", ["message"] = $"Element '{target.Current.Name}' does not support SelectionItemPattern." };
+                    return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"Element '{targetName}' does not support SelectionItemPattern." };
                 }
 
                 case "expand":
@@ -337,18 +642,118 @@ public sealed partial class SolidWorksDriver
                     if (target.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out object ecObj) && ecObj is ExpandCollapsePattern ec)
                     {
                         ec.Expand();
-                        return new() { ["status"] = "ok", ["operation"] = op, ["name"] = target.Current.Name };
+                        return MakeOk("ExpandCollapsePattern");
                     }
-                    return new() { ["status"] = "blocked", ["message"] = $"Element '{target.Current.Name}' does not support ExpandCollapsePattern." };
+                    return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"Element '{targetName}' does not support ExpandCollapsePattern." };
                 }
 
                 default:
-                    return new() { ["status"] = "blocked", ["message"] = $"Unsupported UIA operation '{operation}'. Use click, set_value, toggle, select, or expand." };
+                    return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"Unsupported UIA operation '{operation}'. Use click, invoke, double_click, right_click, focus, set_value, toggle, select, or expand." };
             }
         }
         catch (Exception ex)
         {
-            return new() { ["status"] = "blocked", ["message"] = $"UIA action '{operation}' failed: {ex.Message}" };
+            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = $"UIA action '{operation}' failed: {ex.Message}" };
+        }
+    }
+
+    private static bool IsValidUiaRect(System.Windows.Rect r)
+        => !double.IsInfinity(r.Left) && !double.IsInfinity(r.Top)
+           && !double.IsInfinity(r.Width) && !double.IsInfinity(r.Height)
+           && !double.IsNaN(r.Left) && !double.IsNaN(r.Top)
+           && !double.IsNaN(r.Width) && !double.IsNaN(r.Height)
+           && r.Width > 0 && r.Height > 0;
+
+    private static bool TryGetElementScreenCenter(AutomationElement el, out int sx, out int sy)
+    {
+        sx = 0;
+        sy = 0;
+        try
+        {
+            var r = el.Current.BoundingRectangle;
+            if (!IsValidUiaRect(r)) return false;
+            sx = (int)Math.Round(r.Left + r.Width / 2.0);
+            sy = (int)Math.Round(r.Top + r.Height / 2.0);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryGetSafeCachedScreenCenter(
+        CachedUiaNode cached,
+        int[] windowRect,
+        int[] clientScreenOrigin,
+        out int sx,
+        out int sy)
+    {
+        sx = 0;
+        sy = 0;
+        if (!cached.HasScreenCenter) return false;
+
+        if (cached.Dto.ClientRect is { Length: 4 } cr && cr[2] > 0 && cr[3] > 0)
+        {
+            sx = clientScreenOrigin[0] + cr[0] + cr[2] / 2;
+            sy = clientScreenOrigin[1] + cr[1] + cr[3] / 2;
+        }
+        else
+        {
+            sx = cached.CenterScreenX;
+            sy = cached.CenterScreenY;
+        }
+
+        if (windowRect.Length == 4 && windowRect[2] > 0 && windowRect[3] > 0)
+        {
+            return sx >= windowRect[0] && sx < windowRect[0] + windowRect[2]
+                && sy >= windowRect[1] && sy < windowRect[1] + windowRect[3];
+        }
+        return true;
+    }
+
+    private static AutomationElement? FindUiaElementByCache(AutomationElement root, CachedUiaNode cached)
+    {
+        if (cached.RuntimeId.Length > 0)
+        {
+            try
+            {
+                var byRid = root.FindFirst(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.RuntimeIdProperty, cached.RuntimeId));
+                if (byRid is not null)
+                    return byRid;
+            }
+            catch { /* provider may reject RuntimeIdProperty in FindFirst */ }
+        }
+
+        var cond = BuildUiaCondition(cached.Dto.Name, cached.Dto.AutomationId, cached.Dto.ControlType);
+        if (cond is null) return null;
+        try
+        {
+            var matches = root.FindAll(TreeScope.Descendants, cond);
+            if (matches.Count == 0) return null;
+            if (matches.Count == 1 || !cached.HasScreenCenter) return matches[0];
+
+            AutomationElement? best = null;
+            double bestDistSq = double.MaxValue;
+            foreach (AutomationElement candidate in matches)
+            {
+                if (!TryGetElementScreenCenter(candidate, out int cx, out int cy)) continue;
+                double dx = cx - cached.CenterScreenX;
+                double dy = cy - cached.CenterScreenY;
+                double dSq = dx * dx + dy * dy;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    best = candidate;
+                }
+            }
+            return best ?? matches[0];
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -367,7 +772,7 @@ public sealed partial class SolidWorksDriver
         return null;
     }
 
-    private static AutomationElement? FindUiaElement(AutomationElement root, string? name, string? automationId, string? controlType)
+    private static Condition? BuildUiaCondition(string? name, string? automationId, string? controlType)
     {
         var conditions = new List<Condition>();
         if (!string.IsNullOrWhiteSpace(name))
@@ -386,15 +791,24 @@ public sealed partial class SolidWorksDriver
                 "listitem" => ControlType.ListItem,
                 "treeitem" => ControlType.TreeItem,
                 "tabitem" => ControlType.TabItem,
+                "slider" => ControlType.Slider,
+                "spinner" => ControlType.Spinner,
                 "menuitem" => ControlType.MenuItem,
                 "text" => ControlType.Text,
+                "hyperlink" => ControlType.Hyperlink,
+                "splitbutton" => ControlType.SplitButton,
                 _ => null,
             };
             if (ct is not null) conditions.Add(new PropertyCondition(AutomationElement.ControlTypeProperty, ct));
         }
         if (conditions.Count == 0) return null;
-        Condition cond = conditions.Count == 1 ? conditions[0] : new AndCondition(conditions.ToArray());
-        return root.FindFirst(TreeScope.Descendants, cond);
+        return conditions.Count == 1 ? conditions[0] : new AndCondition(conditions.ToArray());
+    }
+
+    private static AutomationElement? FindUiaElement(AutomationElement root, string? name, string? automationId, string? controlType)
+    {
+        var cond = BuildUiaCondition(name, automationId, controlType);
+        return cond is null ? null : root.FindFirst(TreeScope.Descendants, cond);
     }
 
     // --- Real HWND-Locked Win32 Last-Resort GUI Layer ---
@@ -440,6 +854,53 @@ public sealed partial class SolidWorksDriver
         return (IntPtr.Zero, 0, $"Could not locate a visible window handle for SolidWorks PID {expectedPid}.");
     }
 
+    private static bool TryValidateAndClampClientCoord(
+        int requestedX,
+        int requestedY,
+        int[] clientRect,
+        out int clampedX,
+        out int clampedY,
+        out bool wasClamped,
+        out string error)
+    {
+        clampedX = requestedX;
+        clampedY = requestedY;
+        wasClamped = false;
+        error = "";
+
+        if (clientRect.Length != 4 || clientRect[2] <= 0 || clientRect[3] <= 0)
+        {
+            error = "Target window client area is empty or minimized.";
+            return false;
+        }
+
+        int cw = clientRect[2];
+        int ch = clientRect[3];
+        if (requestedX < -GuiCoordClampMarginPx || requestedY < -GuiCoordClampMarginPx
+            || requestedX > cw + GuiCoordClampMarginPx || requestedY > ch + GuiCoordClampMarginPx)
+        {
+            error = $"Client coordinate ({requestedX}, {requestedY}) is outside valid bounds [0..{cw - 1}, 0..{ch - 1}] (clamp margin={GuiCoordClampMarginPx}px).";
+            return false;
+        }
+
+        clampedX = Math.Clamp(requestedX, 0, cw - 1);
+        clampedY = Math.Clamp(requestedY, 0, ch - 1);
+        wasClamped = clampedX != requestedX || clampedY != requestedY;
+        return true;
+    }
+
+    private static string? NormalizeMouseButton(string? button)
+    {
+        string norm = (button ?? "left").Trim().ToLowerInvariant();
+        return norm switch
+        {
+            "" or "left" => "left",
+            "right" => "right",
+            "middle" => "middle",
+            _ => null,
+        };
+    }
+
     public Dictionary<string, object?> GuiClickGrounded(
         int x,
         int y,
@@ -448,25 +909,62 @@ public sealed partial class SolidWorksDriver
         string button = "left",
         bool doubleClick = false)
     {
+        EnsurePerMonitorDpiAware();
         var (h, pid, err) = ResolveOwnedHwnd(hwnd, targetPid);
         if (h == IntPtr.Zero)
             return new() { ["status"] = "blocked", ["message"] = err };
 
-        var pt = new Win32Point { X = x, Y = y };
+        DialogWatchdog.TryGetWindowBounds(
+            h,
+            out int[] windowRect,
+            out int[] clientRect,
+            out int[] clientOffsetXy,
+            out _,
+            out int dpi,
+            out double dpiScale);
+
+        string? normButton = NormalizeMouseButton(button);
+        if (normButton is null)
+            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["pid"] = pid, ["dpi"] = dpi, ["dpi_scale"] = dpiScale, ["client_rect"] = clientRect, ["message"] = $"Unsupported mouse button '{button}'. Use left, right, or middle." };
+
+        if (!TryValidateAndClampClientCoord(x, y, clientRect, out int cx, out int cy, out bool clamped, out string coordErr))
+        {
+            return new()
+            {
+                ["status"] = "blocked",
+                ["hwnd"] = h.ToInt64(),
+                ["pid"] = pid,
+                ["dpi"] = dpi,
+                ["dpi_scale"] = dpiScale,
+                ["window_rect"] = windowRect,
+                ["client_rect"] = clientRect,
+                ["requested_client_xy"] = new[] { x, y },
+                ["message"] = coordErr,
+            };
+        }
+
+        var pt = new Win32Point { X = cx, Y = cy };
         if (!ClientToScreen(h, ref pt))
-            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["message"] = "ClientToScreen failed." };
+            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["pid"] = pid, ["dpi"] = dpi, ["dpi_scale"] = dpiScale, ["client_rect"] = clientRect, ["message"] = "ClientToScreen failed." };
 
         SetForegroundWindow(h);
         Thread.Sleep(40);
-        SendMouseClickScreen(pt.X, pt.Y, rightButton: string.Equals(button, "right", StringComparison.OrdinalIgnoreCase), doubleClick: doubleClick);
+        SendMouseClickScreen(pt.X, pt.Y, normButton, doubleClick: doubleClick);
         return new()
         {
             ["status"] = "ok",
             ["hwnd"] = h.ToInt64(),
             ["pid"] = pid,
-            ["client_xy"] = new[] { x, y },
+            ["dpi"] = dpi,
+            ["dpi_scale"] = dpiScale,
+            ["window_rect"] = windowRect,
+            ["client_rect"] = clientRect,
+            ["client_offset_xy"] = clientOffsetXy,
+            ["requested_client_xy"] = new[] { x, y },
+            ["client_xy"] = new[] { cx, cy },
+            ["clamped"] = clamped,
             ["screen_xy"] = new[] { pt.X, pt.Y },
-            ["button"] = button,
+            ["button"] = normButton,
             ["double_click"] = doubleClick,
         };
     }
@@ -481,24 +979,69 @@ public sealed partial class SolidWorksDriver
         string button = "left",
         int steps = 10)
     {
+        EnsurePerMonitorDpiAware();
         var (h, pid, err) = ResolveOwnedHwnd(hwnd, targetPid);
         if (h == IntPtr.Zero)
             return new() { ["status"] = "blocked", ["message"] = err };
 
-        var p1 = new Win32Point { X = x1, Y = y1 };
-        var p2 = new Win32Point { X = x2, Y = y2 };
+        DialogWatchdog.TryGetWindowBounds(
+            h,
+            out int[] windowRect,
+            out int[] clientRect,
+            out int[] clientOffsetXy,
+            out _,
+            out int dpi,
+            out double dpiScale);
+
+        string? normButton = NormalizeMouseButton(button);
+        if (normButton is null)
+            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["pid"] = pid, ["dpi"] = dpi, ["dpi_scale"] = dpiScale, ["client_rect"] = clientRect, ["message"] = $"Unsupported mouse button '{button}'. Use left, right, or middle." };
+
+        if (!TryValidateAndClampClientCoord(x1, y1, clientRect, out int cx1, out int cy1, out bool clamped1, out string err1))
+        {
+            return new()
+            {
+                ["status"] = "blocked",
+                ["hwnd"] = h.ToInt64(),
+                ["pid"] = pid,
+                ["dpi"] = dpi,
+                ["dpi_scale"] = dpiScale,
+                ["window_rect"] = windowRect,
+                ["client_rect"] = clientRect,
+                ["requested_start_client_xy"] = new[] { x1, y1 },
+                ["message"] = $"Start {err1}",
+            };
+        }
+        if (!TryValidateAndClampClientCoord(x2, y2, clientRect, out int cx2, out int cy2, out bool clamped2, out string err2))
+        {
+            return new()
+            {
+                ["status"] = "blocked",
+                ["hwnd"] = h.ToInt64(),
+                ["pid"] = pid,
+                ["dpi"] = dpi,
+                ["dpi_scale"] = dpiScale,
+                ["window_rect"] = windowRect,
+                ["client_rect"] = clientRect,
+                ["requested_end_client_xy"] = new[] { x2, y2 },
+                ["message"] = $"End {err2}",
+            };
+        }
+
+        var p1 = new Win32Point { X = cx1, Y = cy1 };
+        var p2 = new Win32Point { X = cx2, Y = cy2 };
         if (!ClientToScreen(h, ref p1) || !ClientToScreen(h, ref p2))
-            return new() { ["status"] = "blocked", ["message"] = "ClientToScreen failed." };
+            return new() { ["status"] = "blocked", ["hwnd"] = h.ToInt64(), ["pid"] = pid, ["dpi"] = dpi, ["dpi_scale"] = dpiScale, ["client_rect"] = clientRect, ["message"] = "ClientToScreen failed." };
 
         SetForegroundWindow(h);
         Thread.Sleep(40);
-        uint downFlag = button.ToLowerInvariant() switch
+        uint downFlag = normButton switch
         {
             "right" => MOUSEEVENTF_RIGHTDOWN,
             "middle" => MOUSEEVENTF_MIDDLEDOWN,
             _ => MOUSEEVENTF_LEFTDOWN,
         };
-        uint upFlag = button.ToLowerInvariant() switch
+        uint upFlag = normButton switch
         {
             "right" => MOUSEEVENTF_RIGHTUP,
             "middle" => MOUSEEVENTF_MIDDLEUP,
@@ -510,8 +1053,8 @@ public sealed partial class SolidWorksDriver
         int n = Math.Clamp(steps, 1, 50);
         for (int i = 1; i <= n; i++)
         {
-            int ix = p1.X + (int)((p2.X - p1.X) * (i / (double)n));
-            int iy = p1.Y + (int)((p2.Y - p1.Y) * (i / (double)n));
+            int ix = p1.X + (int)Math.Round((p2.X - p1.X) * (i / (double)n));
+            int iy = p1.Y + (int)Math.Round((p2.Y - p1.Y) * (i / (double)n));
             SetCursorPos(ix, iy);
             Thread.Sleep(10);
         }
@@ -522,9 +1065,20 @@ public sealed partial class SolidWorksDriver
             ["status"] = "ok",
             ["hwnd"] = h.ToInt64(),
             ["pid"] = pid,
+            ["dpi"] = dpi,
+            ["dpi_scale"] = dpiScale,
+            ["window_rect"] = windowRect,
+            ["client_rect"] = clientRect,
+            ["client_offset_xy"] = clientOffsetXy,
+            ["requested_start_client_xy"] = new[] { x1, y1 },
+            ["requested_end_client_xy"] = new[] { x2, y2 },
+            ["start_client_xy"] = new[] { cx1, cy1 },
+            ["end_client_xy"] = new[] { cx2, cy2 },
+            ["clamped"] = clamped1 || clamped2,
             ["start_screen_xy"] = new[] { p1.X, p1.Y },
             ["end_screen_xy"] = new[] { p2.X, p2.Y },
-            ["button"] = button,
+            ["button"] = normButton,
+            ["steps"] = n,
         };
     }
 
@@ -552,8 +1106,12 @@ public sealed partial class SolidWorksDriver
     public Dictionary<string, object?> GuiCaptureWindow(
         string outputPath,
         long? hwnd = null,
-        int? targetPid = null)
+        int? targetPid = null,
+        bool includeSom = false,
+        int maxElements = 120,
+        string? filterText = null)
     {
+        EnsurePerMonitorDpiAware();
         var (h, pid, err) = ResolveOwnedHwnd(hwnd, targetPid);
         if (h == IntPtr.Zero)
             return new() { ["status"] = "blocked", ["message"] = err };
@@ -564,24 +1122,119 @@ public sealed partial class SolidWorksDriver
         string dir = Path.GetDirectoryName(outputPath) ?? "";
         if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
 
+        DialogWatchdog.TryGetWindowBounds(
+            h,
+            out int[] windowRect,
+            out int[] clientRect,
+            out int[] clientOffsetXy,
+            out int[] clientScreenOrigin,
+            out int dpi,
+            out double dpiScale);
+
         bool ok = DialogWatchdog.TryCaptureWindowBmp(h, outputPath);
-        return new()
+        string metaPath = outputPath + ".meta.json";
+        bool metaWritten = false;
+        string metaError = "";
+        string capturedTitle = "";
+        string somError = "";
+        var somElements = new List<UiaNodeDto>();
+
+        if (ok)
+        {
+            if (includeSom)
+            {
+                if (!TryCollectUiaSnapshot(
+                        h,
+                        maxElements,
+                        filterText,
+                        clientScreenOrigin[0],
+                        clientScreenOrigin[1],
+                        out somElements,
+                        out capturedTitle,
+                        out somError))
+                {
+                    somElements = new List<UiaNodeDto>();
+                }
+            }
+
+            var meta = new Dictionary<string, object?>
+            {
+                ["hwnd"] = h.ToInt64(),
+                ["pid"] = pid,
+                ["title"] = capturedTitle,
+                ["output_path"] = outputPath,
+                ["meta_path"] = metaPath,
+                ["dpi"] = dpi,
+                ["dpi_scale"] = dpiScale,
+                ["dpi_awareness"] = _dpiAwarenessMode,
+                ["window_rect"] = windowRect,
+                ["client_rect"] = clientRect,
+                ["client_origin_screen"] = clientScreenOrigin,
+                ["client_offset_xy"] = clientOffsetXy,
+                ["include_som"] = includeSom,
+                ["element_count"] = somElements.Count,
+                ["elements"] = somElements,
+            };
+            if (!string.IsNullOrEmpty(somError))
+                meta["som_error"] = somError;
+
+            try
+            {
+                File.WriteAllText(metaPath, JsonSerializer.Serialize(meta, MetaJsonOpts), new UTF8Encoding(false));
+                metaWritten = true;
+            }
+            catch (Exception ex)
+            {
+                metaError = ex.Message;
+            }
+        }
+
+        var result = new Dictionary<string, object?>
         {
             ["status"] = ok ? "ok" : "blocked",
             ["captured"] = ok,
             ["hwnd"] = h.ToInt64(),
             ["pid"] = pid,
             ["output_path"] = outputPath,
-            ["message"] = ok ? $"Captured HWND {h.ToInt64()} to '{outputPath}'." : "PrintWindow/BitBlt capture failed.",
+            ["meta_path"] = metaWritten ? metaPath : null,
+            ["dpi"] = dpi,
+            ["dpi_scale"] = dpiScale,
+            ["dpi_awareness"] = _dpiAwarenessMode,
+            ["window_rect"] = windowRect,
+            ["client_rect"] = clientRect,
+            ["client_origin_screen"] = clientScreenOrigin,
+            ["client_offset_xy"] = clientOffsetXy,
+            ["include_som"] = includeSom,
+            ["element_count"] = somElements.Count,
+            ["message"] = ok
+                ? $"Captured HWND {h.ToInt64()} to '{outputPath}' (dpi={dpi}, scale={dpiScale:0.##}, som_elements={somElements.Count})."
+                : "PrintWindow/BitBlt capture failed.",
         };
+        if (includeSom) result["elements"] = somElements;
+        if (!string.IsNullOrEmpty(somError)) result["som_error"] = somError;
+        if (!string.IsNullOrEmpty(metaError)) result["meta_error"] = metaError;
+        return result;
     }
 
     private static void SendMouseClickScreen(int screenX, int screenY, bool rightButton, bool doubleClick)
+        => SendMouseClickScreen(screenX, screenY, rightButton ? "right" : "left", doubleClick);
+
+    private static void SendMouseClickScreen(int screenX, int screenY, string normalizedButton, bool doubleClick)
     {
         SetCursorPos(screenX, screenY);
         Thread.Sleep(20);
-        uint down = rightButton ? MOUSEEVENTF_RIGHTDOWN : MOUSEEVENTF_LEFTDOWN;
-        uint up = rightButton ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_LEFTUP;
+        uint down = normalizedButton switch
+        {
+            "right" => MOUSEEVENTF_RIGHTDOWN,
+            "middle" => MOUSEEVENTF_MIDDLEDOWN,
+            _ => MOUSEEVENTF_LEFTDOWN,
+        };
+        uint up = normalizedButton switch
+        {
+            "right" => MOUSEEVENTF_RIGHTUP,
+            "middle" => MOUSEEVENTF_MIDDLEUP,
+            _ => MOUSEEVENTF_LEFTUP,
+        };
         int clicks = doubleClick ? 2 : 1;
         for (int i = 0; i < clicks; i++)
         {
@@ -680,6 +1333,8 @@ public sealed partial class SolidWorksDriver
         public UIntPtr dwExtraInfo;
     }
 
+    [DllImport("user32.dll", SetLastError = true)] private static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] private static extern bool SetProcessDPIAware();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hWnd, ref Win32Point lpPoint);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);

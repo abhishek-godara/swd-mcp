@@ -247,6 +247,16 @@ public sealed class DialogWatchdog
                 var (text, btns) = InspectDialogChildren(hwnd, title);
                 bodyText = text;
                 buttons = btns;
+                if (isModal
+                    && string.IsNullOrWhiteSpace(title)
+                    && buttons.Count == 0
+                    && string.Equals(
+                        bodyText.Replace("\r\n", "\n").Trim(),
+                        "Title\nDescription\nButton1\nButton2",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
             }
 
             string riskLevel = ClassifyDialogRisk(title, bodyText, isWelcome);
@@ -494,10 +504,88 @@ public sealed class DialogWatchdog
     }
 
     /// <summary>
+    /// Queries the per-monitor DPI for a window handle, falling back to system DPI or 96.
+    /// </summary>
+    internal static int QueryWindowDpi(IntPtr hwnd)
+    {
+        SolidWorksDriver.EnsurePerMonitorDpiAware();
+        try
+        {
+            uint dpi = GetDpiForWindow(hwnd);
+            if (dpi > 0) return (int)dpi;
+        }
+        catch (EntryPointNotFoundException) { }
+        catch (DllNotFoundException) { }
+
+        try
+        {
+            uint sysDpi = GetDpiForSystem();
+            if (sysDpi > 0) return (int)sysDpi;
+        }
+        catch (EntryPointNotFoundException) { }
+        catch (DllNotFoundException) { }
+
+        return 96;
+    }
+
+    /// <summary>
+    /// Queries physical screen window rect, client rect, client-to-window offset, client screen origin, and DPI.
+    /// All rect arrays use [x, y, width, height].
+    /// </summary>
+    internal static bool TryGetWindowBounds(
+        IntPtr hwnd,
+        out int[] windowRect,
+        out int[] clientRect,
+        out int[] clientOffsetXy,
+        out int[] clientScreenOrigin,
+        out int dpi,
+        out double dpiScale)
+    {
+        SolidWorksDriver.EnsurePerMonitorDpiAware();
+        dpi = QueryWindowDpi(hwnd);
+        dpiScale = Math.Round(dpi / 96.0, 4);
+
+        windowRect = Array.Empty<int>();
+        clientRect = Array.Empty<int>();
+        clientOffsetXy = new[] { 0, 0 };
+        clientScreenOrigin = new[] { 0, 0 };
+
+        bool gotWindow = GetWindowRect(hwnd, out RECT wr);
+        if (gotWindow)
+        {
+            windowRect = new[] { wr.Left, wr.Top, Math.Max(0, wr.Right - wr.Left), Math.Max(0, wr.Bottom - wr.Top) };
+        }
+
+        bool gotClient = GetClientRect(hwnd, out RECT cr);
+        if (gotClient)
+        {
+            clientRect = new[] { 0, 0, Math.Max(0, cr.Right - cr.Left), Math.Max(0, cr.Bottom - cr.Top) };
+        }
+
+        var origin = new POINT { X = 0, Y = 0 };
+        bool gotOrigin = ClientToScreen(hwnd, ref origin);
+        if (gotOrigin)
+        {
+            clientScreenOrigin = new[] { origin.X, origin.Y };
+            if (gotWindow)
+            {
+                clientOffsetXy = new[] { origin.X - wr.Left, origin.Y - wr.Top };
+            }
+        }
+        else if (gotWindow)
+        {
+            clientScreenOrigin = new[] { wr.Left, wr.Top };
+        }
+
+        return gotWindow && gotClient && gotOrigin;
+    }
+
+    /// <summary>
     /// Captures a Win32 window crop to a 24-bit uncompressed BMP without System.Drawing dependencies.
     /// </summary>
     internal static bool TryCaptureWindowBmp(IntPtr hwnd, string outputPath)
     {
+        SolidWorksDriver.EnsurePerMonitorDpiAware();
         IntPtr hdcWindow = IntPtr.Zero;
         IntPtr hdcMem = IntPtr.Zero;
         IntPtr hBitmap = IntPtr.Zero;
@@ -507,7 +595,11 @@ public sealed class DialogWatchdog
             if (!GetWindowRect(hwnd, out RECT rect)) return false;
             int width = rect.Right - rect.Left;
             int height = rect.Bottom - rect.Top;
-            if (width <= 1 || height <= 1 || width > 4096 || height > 4096) return false;
+            if (width <= 1 || height <= 1 || width > 8192 || height > 8192) return false;
+            if ((long)width * height > 36_000_000L) return false;
+
+            int dpi = QueryWindowDpi(hwnd);
+            int pixelsPerMeter = (int)Math.Round(dpi / 0.0254);
 
             hdcWindow = GetDC(IntPtr.Zero);
             if (hdcWindow == IntPtr.Zero) return false;
@@ -515,7 +607,9 @@ public sealed class DialogWatchdog
             if (hdcMem == IntPtr.Zero) return false;
 
             int stride = ((width * 3) + 3) & ~3;
-            int imageSize = stride * height;
+            long imageSizeLong = (long)stride * height;
+            if (imageSizeLong <= 0 || imageSizeLong > int.MaxValue) return false;
+            int imageSize = (int)imageSizeLong;
             var bi = new BITMAPINFO
             {
                 bmiHeader = new BITMAPINFOHEADER
@@ -527,6 +621,8 @@ public sealed class DialogWatchdog
                     biBitCount = 24,
                     biCompression = 0, // BI_RGB
                     biSizeImage = (uint)imageSize,
+                    biXPelsPerMeter = pixelsPerMeter,
+                    biYPelsPerMeter = pixelsPerMeter,
                 }
             };
 
@@ -534,16 +630,34 @@ public sealed class DialogWatchdog
             if (hBitmap == IntPtr.Zero || pBits == IntPtr.Zero) return false;
             hOld = SelectObject(hdcMem, hBitmap);
 
+            byte[] pixels = new byte[imageSize];
             bool ok = PrintWindow(hwnd, hdcMem, PwRenderFullContent);
-            if (!ok)
+            if (ok)
+            {
+                GdiFlush();
+                Marshal.Copy(pBits, pixels, 0, imageSize);
+                if (IsEffectivelyAllBlack(pixels, width, height, stride))
+                {
+                    // SW 2026 hardware-accelerated windows can return an all-black PrintWindow buffer;
+                    // fall back to desktop screen DC BitBlt using physical window rect coordinates.
+                    ok = BitBlt(hdcMem, 0, 0, width, height, hdcWindow, rect.Left, rect.Top, 0x00CC0020 /* SRCCOPY */);
+                    if (ok)
+                    {
+                        GdiFlush();
+                        Marshal.Copy(pBits, pixels, 0, imageSize);
+                    }
+                }
+            }
+            else
             {
                 ok = BitBlt(hdcMem, 0, 0, width, height, hdcWindow, rect.Left, rect.Top, 0x00CC0020 /* SRCCOPY */);
+                if (ok)
+                {
+                    GdiFlush();
+                    Marshal.Copy(pBits, pixels, 0, imageSize);
+                }
             }
             if (!ok) return false;
-
-            GdiFlush();
-            byte[] pixels = new byte[imageSize];
-            Marshal.Copy(pBits, pixels, 0, imageSize);
 
             using var fs = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None);
             using var bw = new BinaryWriter(fs);
@@ -559,8 +673,8 @@ public sealed class DialogWatchdog
             bw.Write((ushort)24);
             bw.Write(0);
             bw.Write(imageSize);
-            bw.Write(2835);
-            bw.Write(2835);
+            bw.Write(pixelsPerMeter);
+            bw.Write(pixelsPerMeter);
             bw.Write(0);
             bw.Write(0);
             bw.Write(pixels);
@@ -577,6 +691,24 @@ public sealed class DialogWatchdog
             if (hdcMem != IntPtr.Zero) DeleteDC(hdcMem);
             if (hdcWindow != IntPtr.Zero) ReleaseDC(IntPtr.Zero, hdcWindow);
         }
+    }
+
+    private static bool IsEffectivelyAllBlack(byte[] pixels, int width, int height, int stride, byte threshold = 8)
+    {
+        int stepX = Math.Max(1, width / 40);
+        int stepY = Math.Max(1, height / 40);
+        for (int y = 0; y < height; y += stepY)
+        {
+            int rowOffset = y * stride;
+            for (int x = 0; x < width; x += stepX)
+            {
+                int idx = rowOffset + (x * 3);
+                if (idx + 2 >= pixels.Length) continue;
+                if (pixels[idx] >= threshold || pixels[idx + 1] >= threshold || pixels[idx + 2] >= threshold)
+                    return false;
+            }
+        }
+        return true;
     }
 
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -602,6 +734,13 @@ public sealed class DialogWatchdog
         public int Top;
         public int Right;
         public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -656,6 +795,18 @@ public sealed class DialogWatchdog
 
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);

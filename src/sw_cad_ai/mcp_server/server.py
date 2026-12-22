@@ -1,5 +1,6 @@
-"""MCPServer (mcp 2.x) stdio server exposing the 29 swd-mcp engineering tools & mentor prompt."""
+"""MCPServer (mcp 2.x) stdio server exposing the 51 swd-mcp engineering tools & mentor prompt."""
 
+import json
 import os
 from pathlib import Path
 from typing import Any, Literal
@@ -45,6 +46,15 @@ from sw_cad_ai.bridge import (
 )
 from sw_cad_ai.intent import ClarifierEngine, DesignIntentIR
 from sw_cad_ai.knowledge import BrainRecordKind, EngineeringBrainStore, KnowledgeStore
+from sw_cad_ai.perception import (
+    analyze_pair_clearances,
+    build_labeled_contact_sheet,
+    build_side_by_side_comparison,
+    cleanup_temp_exports,
+    render_mesh_heatmap_sheet,
+    render_som_and_grid_overlay,
+    render_visual_diff_overlay,
+)
 from sw_cad_ai.solvers import (
     CncDfmInput,
     CoatingSpec,
@@ -81,7 +91,7 @@ def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
 
 
 def create_server() -> MCPServer:
-    """Create and configure the swd-mcp MCPServer with 29 tools and mentor prompt."""
+    """Create and configure the swd-mcp MCPServer with 51 tools and mentor prompt."""
     mcp = MCPServer("swd-mcp")
 
     @mcp.tool()
@@ -584,7 +594,7 @@ def create_server() -> MCPServer:
         workbench: WorkbenchName | None = None,
         limit: int = 10,
     ) -> dict[str, Any]:
-        """Search the 50+ SolidWorks action catalog across 8 workbenches for low-token dynamic discovery."""
+        """Search the 248 SolidWorks actions across 14 workbenches for low-token dynamic discovery."""
         res = run_discover_solidworks_actions(query=query, workbench=workbench, limit=limit)
         return res.model_dump()
 
@@ -719,24 +729,28 @@ def create_server() -> MCPServer:
         target_pid: int | None = None,
         max_elements: int = 120,
         filter_text: str | None = None,
+        hwnd: int | None = None,
     ) -> dict[str, Any]:
-        """Read visible controls of the active SolidWorks window/PropertyManagerPage via PID-locked Windows UIA."""
+        """Read visible controls (with 1-based som_id, client_rect, and DPI metadata) of the active SolidWorks window/PMP via UIA."""
         return DotNetSolidWorksBridge().get_active_pmp_state(
             target_pid=target_pid,
             max_elements=max_elements,
             filter_text=filter_text,
+            hwnd=hwnd,
         )
 
     @mcp.tool()
     def uia_action(
-        operation: Literal["click", "invoke", "set_value", "toggle", "select", "expand"],
+        operation: Literal["click", "double_click", "right_click", "focus", "invoke", "set_value", "toggle", "select", "expand"],
         name: str | None = None,
         automation_id: str | None = None,
         control_type: str | None = None,
         value: str | None = None,
         target_pid: int | None = None,
+        som_id: int | None = None,
+        hwnd: int | None = None,
     ) -> dict[str, Any]:
-        """Interact with any PID-locked SolidWorks UIA control (PMP textbox, checkbox, button, tree, ribbon)."""
+        """Interact with any PID-locked SolidWorks UIA control by name, automation_id, or cached Set-of-Mark som_id."""
         return DotNetSolidWorksBridge().uia_action(
             operation=operation,
             name=name,
@@ -744,6 +758,8 @@ def create_server() -> MCPServer:
             control_type=control_type,
             value=value,
             target_pid=target_pid,
+            som_id=som_id,
+            hwnd=hwnd,
         )
 
     @mcp.tool()
@@ -806,12 +822,18 @@ def create_server() -> MCPServer:
         output_path: str,
         hwnd: int | None = None,
         target_pid: int | None = None,
+        include_som: bool = False,
+        max_elements: int = 120,
+        filter_text: str | None = None,
     ) -> dict[str, Any]:
-        """Capture the owned SolidWorks window or modal dialog to a 24-bit BMP via PrintWindow/BitBlt."""
+        """Capture the owned SolidWorks window/dialog to BMP with companion .meta.json and optional SoM UIA elements."""
         return DotNetSolidWorksBridge().gui_capture_window(
             output_path=output_path,
             hwnd=hwnd,
             target_pid=target_pid,
+            include_som=include_som,
+            max_elements=max_elements,
+            filter_text=filter_text,
         )
 
     @mcp.tool()
@@ -838,6 +860,268 @@ def create_server() -> MCPServer:
             working_dir=working_dir,
             timeout_sec=timeout_sec,
         )
+
+    @mcp.tool()
+    def get_geometry_catalog(
+        component_name: str | None = None,
+        target_pid: int | None = None,
+        max_faces: int = 200,
+    ) -> dict[str, Any]:
+        """Enumerate exact B-Rep planar/cylindrical faces, circular edges, bbox, and COM in assembly world mm."""
+        return DotNetSolidWorksBridge().get_geometry_catalog(
+            component_name=component_name,
+            target_pid=target_pid,
+            max_faces=max_faces,
+        )
+
+    @mcp.tool()
+    def measure_pairwise_clearances(
+        target_pid: int | None = None,
+        max_distance_mm: float = 25.0,
+        max_pairs: int = 120,
+    ) -> dict[str, Any]:
+        """Measure exact closest distances (mm) between nearby resolved assembly component pairs."""
+        return DotNetSolidWorksBridge().measure_pairwise_clearances(
+            target_pid=target_pid,
+            max_distance_mm=max_distance_mm,
+            max_pairs=max_pairs,
+        )
+
+    @mcp.tool()
+    def test_dof_wiggle(
+        component_name: str,
+        step_mm: float = 0.5,
+        step_deg: float = 2.0,
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Empirically test live ±X/±Y/±Z/±Rx/±Ry/±Rz component DOFs via temporary nudges (always restores Transform2)."""
+        return DotNetSolidWorksBridge().test_dof_wiggle(
+            component_name=component_name,
+            step_mm=step_mm,
+            step_deg=step_deg,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def swap_mate_entity_live(
+        mate_name: str,
+        entity_index: int,
+        component_name: str,
+        entity_name: str,
+        entity_type: str = "FACE",
+        target_pid: int | None = None,
+    ) -> dict[str, Any]:
+        """Replace one entity reference on an existing mate by named entity with automatic undo rollback on regression."""
+        return DotNetSolidWorksBridge().swap_mate_entity_live(
+            mate_name=mate_name,
+            entity_index=entity_index,
+            component_name=component_name,
+            entity_name=entity_name,
+            entity_type=entity_type,
+            target_pid=target_pid,
+        )
+
+    @mcp.tool()
+    def capture_motion_sweep(
+        driver_name: str,
+        start_val: float,
+        end_val: float,
+        steps: int = 5,
+        output_dir: str = "",
+        is_angle: bool = True,
+        width_px: int = 1024,
+        height_px: int = 640,
+        target_pid: int | None = None,
+        stitch_contact_sheet: bool = False,
+        contact_sheet_path: str | None = None,
+        cols: int = 2,
+    ) -> dict[str, Any]:
+        """Sweep a driving mate/dimension/global variable, check clashes, save frames, restore, and optionally stitch a contact sheet."""
+        res = DotNetSolidWorksBridge().capture_motion_sweep(
+            driver_name=driver_name,
+            start_val=start_val,
+            end_val=end_val,
+            steps=steps,
+            output_dir=output_dir,
+            is_angle=is_angle,
+            width_px=width_px,
+            height_px=height_px,
+            target_pid=target_pid,
+        )
+        if stitch_contact_sheet and res.get("status") == "ok":
+            frames = res.get("frames") or []
+            panels: list[dict[str, Any]] = []
+            for idx, fr in enumerate(frames):
+                if not isinstance(fr, dict):
+                    continue
+                img = fr.get("path") or fr.get("bmp_path") or fr.get("image_path") or fr.get("file_path")
+                if not img:
+                    continue
+                unit = "deg" if is_angle else "mm"
+                val = fr.get("value")
+                label = fr.get("label") or (f"Step {idx}: {val} {unit}" if val is not None else f"Step {idx}")
+                if fr.get("interference_count", 0):
+                    label = f"{label} [CLASH: {fr['interference_count']}]"
+                panels.append({"path": str(img), "label": str(label)})
+            if panels:
+                out_dir = Path(res.get("output_dir") or output_dir or Path(panels[0]["path"]).parent)
+                sheet_dst = Path(contact_sheet_path) if contact_sheet_path else (out_dir / "sweep_contact_sheet.png")
+                written = build_labeled_contact_sheet(
+                    panels,
+                    sheet_dst,
+                    cols=cols,
+                    title=f"Motion Sweep: {driver_name} ({start_val} -> {end_val})",
+                )
+                res["contact_sheet_path"] = str(written.resolve())
+        return res
+
+    @mcp.tool()
+    def annotate_contact_sheet(
+        panels: list[dict[str, Any]],
+        output_path: str,
+        cols: int = 2,
+        title: str = "",
+        legend: list[dict[str, Any]] | None = None,
+        scale_label: str | None = None,
+        triad_labels: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Stitch labeled viewport captures into a high-clarity contact sheet with optional legend, scale bar, and X/Y/Z triad."""
+        triad = (triad_labels[0], triad_labels[1], triad_labels[2]) if triad_labels and len(triad_labels) == 3 else ("X", "Y", "Z")
+        written = build_labeled_contact_sheet(
+            panels,
+            output_path,
+            cols=cols,
+            title=title,
+            legend=legend,
+            scale_label=scale_label,
+            triad_labels=triad,
+        )
+        return {
+            "status": "ok",
+            "output_path": str(written.resolve()),
+            "panel_count": len(panels),
+        }
+
+    @mcp.tool()
+    def annotate_som_overlay(
+        image_path: str,
+        output_path: str,
+        elements: list[dict[str, Any]] | None = None,
+        meta_path: str | None = None,
+        grid_step_px: int = 100,
+        show_grid: bool = True,
+        show_som: bool = True,
+    ) -> dict[str, Any]:
+        """Render Set-of-Mark ID pills and optional pixel rulers onto a captured SolidWorks window (accepts elements or .meta.json)."""
+        resolved_elements = elements
+        resolved_meta: str | None = None
+        if resolved_elements is None:
+            candidate = Path(meta_path) if meta_path else Path(f"{image_path}.meta.json")
+            if not candidate.is_file():
+                return {
+                    "status": "blocked",
+                    "message": f"Provide elements explicitly or ensure companion metadata file exists: {candidate}",
+                }
+            resolved_meta = str(candidate.resolve())
+            meta_payload = json.loads(candidate.read_text(encoding="utf-8-sig"))
+            resolved_elements = list(meta_payload.get("elements") or [])
+        res = render_som_and_grid_overlay(
+            image_path,
+            resolved_elements,
+            output_path,
+            grid_step_px=grid_step_px,
+            show_grid=show_grid,
+            show_som=show_som,
+        )
+        out = {"status": "ok", **res}
+        if resolved_meta is not None:
+            out["meta_path"] = resolved_meta
+        return out
+
+    @mcp.tool()
+    def compare_visual_diff(
+        before_path: str,
+        after_path: str,
+        output_path: str,
+        threshold: int = 12,
+    ) -> dict[str, Any]:
+        """Render a red/green visual diff overlay + bounding box comparing two SolidWorks screenshots."""
+        res = render_visual_diff_overlay(before_path, after_path, output_path, threshold=threshold)
+        return {"status": "ok", **res}
+
+    @mcp.tool()
+    def compare_side_by_side(
+        left_path: str,
+        right_path: str,
+        output_path: str,
+        left_label: str = "Reference",
+        right_label: str = "CAD Render",
+    ) -> dict[str, Any]:
+        """Build a labeled side-by-side comparison PNG (e.g., reference image vs SolidWorks render)."""
+        written = build_side_by_side_comparison(
+            left_path,
+            right_path,
+            output_path,
+            left_label=left_label,
+            right_label=right_label,
+        )
+        return {"status": "ok", "output_path": str(written.resolve())}
+
+    @mcp.tool()
+    def render_dfam_heatmap(
+        mesh_path: str,
+        output_path: str,
+        mode: Literal["overhang", "wall_thickness", "clearance", "combined"] = "overhang",
+        build_dir: list[float] | None = None,
+        min_wall_mm: float = 1.2,
+        max_overhang_deg: float = 45.0,
+        views: list[str] | None = None,
+        secondary_mesh_path: str | None = None,
+        target_clearance_mm: float = 0.25,
+        resolution: list[int] | None = None,
+        cleanup_inputs: bool = False,
+    ) -> dict[str, Any]:
+        """Render a 4-view pure-NumPy DfAM heatmap sheet (overhang, wall_thickness, clearance, combined) from STL/3MF/OBJ."""
+        res_tuple = (int(resolution[0]), int(resolution[1])) if resolution and len(resolution) == 2 else (520, 420)
+        bdir = tuple(float(v) for v in build_dir) if build_dir and len(build_dir) == 3 else (0.0, 0.0, 1.0)
+        vtuple = tuple(views) if views else ("iso", "front", "top", "right")
+        res = render_mesh_heatmap_sheet(
+            mesh_path,
+            output_path,
+            mode=mode,
+            build_dir=bdir,
+            min_wall_mm=min_wall_mm,
+            max_overhang_deg=max_overhang_deg,
+            views=vtuple,
+            secondary_mesh_path=secondary_mesh_path,
+            target_clearance_mm=target_clearance_mm,
+            resolution=res_tuple,
+        )
+        out = {"status": "ok", **res}
+        if cleanup_inputs:
+            targets = [mesh_path] + ([secondary_mesh_path] if secondary_mesh_path else [])
+            out["cleanup"] = cleanup_temp_exports(targets)
+        return out
+
+    @mcp.tool()
+    def analyze_mesh_clearance(
+        mesh_a_path: str,
+        mesh_b_path: str,
+        target_clearance_mm: float = 0.25,
+        max_samples: int = 400,
+        cleanup_inputs: bool = False,
+    ) -> dict[str, Any]:
+        """Compute signed minimum clearance and collision check between two meshes (supports STL/3MF/OBJ)."""
+        res = analyze_pair_clearances(
+            mesh_a_path,
+            mesh_b_path,
+            target_clearance_mm=target_clearance_mm,
+            max_samples=max_samples,
+        )
+        out = {"status": "ok", **res}
+        if cleanup_inputs:
+            out["cleanup"] = cleanup_temp_exports([mesh_a_path, mesh_b_path])
+        return out
 
     @mcp.prompt(
         name="senior_solidworks_mentor",

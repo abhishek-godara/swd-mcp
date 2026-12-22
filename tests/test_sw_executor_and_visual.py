@@ -25,7 +25,7 @@ def test_action_catalog_covers_8_workbenches_and_dynamic_discovery() -> None:
     assert len(SOLIDWORKS_ACTION_CATALOG) >= 45
     covered = {a.workbench for a in SOLIDWORKS_ACTION_CATALOG}
     assert covered == set(ALL_WORKBENCHES)
-    assert len(ALL_WORKBENCHES) == 8
+    assert len(ALL_WORKBENCHES) == 14
 
     for spec in SOLIDWORKS_ACTION_CATALOG:
         assert spec.name
@@ -317,7 +317,7 @@ def test_capture_solidworks_visual_multi_view_and_mass_props(tmp_path: Path) -> 
 def test_mcp_server_exposes_16_tools_and_v050_endpoints(tmp_path: Path) -> None:
     server = create_server()
     tools = asyncio.run(server.list_tools())
-    assert len(tools) == 40
+    assert len(tools) == 51
     tool_names = {t.name for t in tools}
     assert {
         "discover_solidworks_actions",
