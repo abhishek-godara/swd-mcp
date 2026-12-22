@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/swd-mcp-hero.png" alt="swd-mcp — SolidWorks MCP Server · Verified CAD Truth" width="100%" />
+  <img src="assets/swd-mcp-hero-v2.png" alt="swd-mcp — SolidWorks MCP Server · Verified CAD Truth" width="100%" />
 </p>
 
 <p align="center">
