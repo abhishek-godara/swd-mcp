@@ -7,7 +7,7 @@ from pathlib import Path
 import build123d as b3d
 import pytest
 
-from sw_cad_ai.auditor import (
+from swd_mcp.auditor import (
     AssemblyBody,
     AssemblyMate,
     FastenerAccessSpec,
@@ -17,7 +17,7 @@ from sw_cad_ai.auditor import (
     audit_wrench_access,
     build_clean_assembly_step,
 )
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.mcp_server import create_server
 
 
 def test_kinematics_minimal_hinge_and_concentric_nullspace() -> None:

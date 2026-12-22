@@ -8,14 +8,14 @@ import threading
 
 import pytest
 
-from sw_cad_ai.bridge import (
+from swd_mcp.bridge import (
     BridgeStatus,
     DotNetSolidWorksBridge,
     SolidWorksAssemblyMatesResult,
     SolidWorksBridge,
     SolidWorksInspectionResult,
 )
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.mcp_server import create_server
 
 
 def _free_port() -> int:

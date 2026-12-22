@@ -8,15 +8,15 @@ from types import SimpleNamespace
 import build123d as b3d
 import pytest
 
-from sw_cad_ai.assembly import (
+from swd_mcp.assembly import (
     inspect_assembly_context,
     plan_assembly_blueprint,
     plan_assembly_change,
 )
-from sw_cad_ai.auditor import build_clean_assembly_step, build_flawed_assembly_step
-from sw_cad_ai.bridge import BridgeStatus, SolidWorksBridge
-from sw_cad_ai.knowledge import KnowledgeStore
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.auditor import build_clean_assembly_step, build_flawed_assembly_step
+from swd_mcp.bridge import BridgeStatus, SolidWorksBridge
+from swd_mcp.knowledge import KnowledgeStore
+from swd_mcp.mcp_server import create_server
 
 
 def test_folding_chair_blueprint_bom_shared_equations_and_topological_order() -> None:

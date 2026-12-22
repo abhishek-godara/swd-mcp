@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from sw_cad_ai.telemetry import (
+from swd_mcp.telemetry import (
     export_analysis_bundle,
     log_tool_event,
     read_session_telemetry,

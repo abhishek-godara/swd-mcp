@@ -32,7 +32,8 @@ knowledge/user_books/
 Thumbs.db
 .vscode/
 .idea/
-.tmp.driveupload/
+.tmp.drive*/
+bridge_queue/
 .agents/
 
 # Private local documents

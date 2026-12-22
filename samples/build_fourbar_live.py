@@ -1,4 +1,4 @@
-"""Live Grashof 4-Bar Crank-Rocker builder driving SwCadAi.DotNetBridge (127.0.0.1:8788).
+"""Live Grashof 4-Bar Crank-Rocker builder driving SwdMcp.DotNetBridge (127.0.0.1:8788).
 
 Builds 4 fully defined (GetConstrainedStatus == 3) rounded-end links:
   - Link1_Ground.SLDPRT  (L = 120 mm, fixed base at Z = 0..8 mm)
@@ -8,7 +8,7 @@ Builds 4 fully defined (GetConstrainedStatus == 3) rounded-end links:
 
 Grashof check: S + L = 40 + 120 = 160 < P + Q = 90 + 100 = 190 (Crank-Rocker, M = 1).
 
-Usage (run after starting SwCadAi.DotNetBridge.exe on WinSta0\\Default):
+Usage (run after starting SwdMcp.DotNetBridge.exe on WinSta0\\Default):
     .\\.venv\\Scripts\\python.exe samples\\build_fourbar_live.py
 """
 
@@ -26,17 +26,17 @@ _SRC_ROOT = _REPO_ROOT / "src"
 if str(_SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(_SRC_ROOT))
 
-from sw_cad_ai.assembly.takeover import inspect_assembly_context
-from sw_cad_ai.auditor.kinematics import (
+from swd_mcp.assembly.takeover import inspect_assembly_context
+from swd_mcp.auditor.kinematics import (
     AssemblyBody,
     AssemblyMate,
     MateType,
     analyze_assembly_kinematics,
 )
-from sw_cad_ai.auditor.step_auditor import audit_step_file
-from sw_cad_ai.bridge.dotnet_bridge import DotNetSolidWorksBridge
-from sw_cad_ai.bridge.sw_executor import ExecutionStatus, SolidWorksExecutor
-from sw_cad_ai.bridge.sw_visual import capture_solidworks_visual
+from swd_mcp.auditor.step_auditor import audit_step_file
+from swd_mcp.bridge.dotnet_bridge import DotNetSolidWorksBridge
+from swd_mcp.bridge.sw_executor import ExecutionStatus, SolidWorksExecutor
+from swd_mcp.bridge.sw_visual import capture_solidworks_visual
 
 OUT_DIR = _REPO_ROOT / "samples" / "fourbar"
 VISUAL_DIR = OUT_DIR / "visual"
@@ -171,7 +171,7 @@ def main() -> int:
     health = dn.health()
     if health.get("status") != "ok":
         print(
-            "ERROR: SwCadAi.DotNetBridge is not reachable at http://127.0.0.1:8788.\n"
+            "ERROR: SwdMcp.DotNetBridge is not reachable at http://127.0.0.1:8788.\n"
             f"Details: {json.dumps(health, indent=2)}",
             file=sys.stderr,
         )

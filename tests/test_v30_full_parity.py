@@ -12,13 +12,13 @@ import pytest
 import trimesh
 from PIL import Image, ImageDraw
 
-from sw_cad_ai.bridge.dotnet_bridge import DotNetSolidWorksBridge
-from sw_cad_ai.bridge.sw_catalog import (
+from swd_mcp.bridge.dotnet_bridge import DotNetSolidWorksBridge
+from swd_mcp.bridge.sw_catalog import (
     ALL_WORKBENCHES,
     SOLIDWORKS_ACTION_CATALOG,
     discover_solidworks_actions,
 )
-from sw_cad_ai.mcp_server.server import create_server
+from swd_mcp.mcp_server.server import create_server
 
 
 NEW_V30_MCP_TOOLS = {
@@ -165,7 +165,7 @@ def test_offline_perception_mcp_tools(tmp_path: Path) -> None:
 
 
 def test_live_dotnet_sidecar_action_parity_commands_and_fail_closed() -> None:
-    exe = Path("dotnet/SwCadAi.DotNetBridge/bin/Release/net8.0-windows/SwCadAi.DotNetBridge.exe")
+    exe = Path("dotnet/SwdMcp.DotNetBridge/bin/Release/net8.0-windows/SwdMcp.DotNetBridge.exe")
     if not exe.exists():
         pytest.skip(f"Compiled .NET sidecar not found at {exe}")
 

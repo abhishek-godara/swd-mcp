@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sw_cad_ai.bridge.sw_catalog import (
+from swd_mcp.bridge.sw_catalog import (
     ALL_WORKBENCHES,
     SOLIDWORKS_ACTION_CATALOG,
     discover_solidworks_actions,

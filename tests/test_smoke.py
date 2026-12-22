@@ -1,11 +1,11 @@
 """Smoke tests verifying the swd-mcp package scaffold."""
 
-from sw_cad_ai import __version__, advisor, assembly, auditor, bridge, intent, knowledge, mcp_server, solvers
-from sw_cad_ai.auditor import Severity, run_basic_intent_audit
-from sw_cad_ai.bridge import ExecutionBackend, HeadlessBridge
-from sw_cad_ai.intent import DesignIntentIR, EarsRequirement, RequirementKind
-from sw_cad_ai.mcp_server import create_server
-from sw_cad_ai.solvers import (
+from swd_mcp import __version__, advisor, assembly, auditor, bridge, intent, knowledge, mcp_server, solvers
+from swd_mcp.auditor import Severity, run_basic_intent_audit
+from swd_mcp.bridge import ExecutionBackend, HeadlessBridge
+from swd_mcp.intent import DesignIntentIR, EarsRequirement, RequirementKind
+from swd_mcp.mcp_server import create_server
+from swd_mcp.solvers import (
     check_linear_stack_feasibility,
     get_unit_registry,
     query_iso273_clearance,

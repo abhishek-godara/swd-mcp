@@ -5,7 +5,7 @@
   "description": "Local Windows x64 stdio SolidWorks MCP server (.NET 8 + Python, 54 tools, SW 2026 verified).",
   "version": "3.2.0",
   "repository": {
-    "url": "https://github.com/abhishek-godara/sw-cad-ai",
+    "url": "https://github.com/abhishek-godara/swd-mcp",
     "source": "github"
   },
   "packages": [

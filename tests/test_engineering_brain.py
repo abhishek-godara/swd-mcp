@@ -4,8 +4,8 @@ import asyncio
 import json
 from pathlib import Path
 
-from sw_cad_ai.knowledge import EngineeringBrainStore
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.knowledge import EngineeringBrainStore
+from swd_mcp.mcp_server import create_server
 
 
 def test_consult_create_a_microphone_returns_detailed_anatomy_and_playbook(tmp_path: Path) -> None:
@@ -213,7 +213,7 @@ def test_understand_before_cad_gate_and_nuanced_joint_classification(tmp_path: P
 
 
 def test_process_aware_dfm_filtering_and_brep_fail_closed(tmp_path: Path, monkeypatch) -> None:
-    from sw_cad_ai.auditor import Severity, audit_step_file, build_flawed_assembly_step
+    from swd_mcp.auditor import Severity, audit_step_file, build_flawed_assembly_step
 
     db_file = tmp_path / "proc_dfm.duckdb"
     with EngineeringBrainStore(db_path=db_file) as brain:
@@ -245,7 +245,7 @@ def test_process_aware_dfm_filtering_and_brep_fail_closed(tmp_path: Path, monkey
     assert fdm_rep.metadata["manufacturing_process"] == "fdm_3d_printing"
 
     # Non-watertight BREP-001 must STILL fail closed even under FDM process
-    import sw_cad_ai.auditor.step_auditor as sa_mod
+    import swd_mcp.auditor.step_auditor as sa_mod
 
     class _BadTrimesh:
         def __init__(self, **_kwargs):
@@ -259,7 +259,7 @@ def test_process_aware_dfm_filtering_and_brep_fail_closed(tmp_path: Path, monkey
 
 
 def test_new_v085_catalog_actions_registered_and_discoverable() -> None:
-    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
+    from swd_mcp.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
 
     by_name = {spec.name: spec for spec in SOLIDWORKS_ACTION_CATALOG}
     for action_name in ("create_thread", "capture_section_view", "capture_exploded_view"):
@@ -283,7 +283,7 @@ def test_new_v085_catalog_actions_registered_and_discoverable() -> None:
 
 
 def test_v090_named_face_mating_actions_registered_and_discoverable() -> None:
-    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
+    from swd_mcp.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
 
     by_name = {spec.name: spec for spec in SOLIDWORKS_ACTION_CATALOG}
     for action_name in ("name_face_by_ray", "add_mate_by_entity_name"):
@@ -310,8 +310,8 @@ def test_v090_named_face_mating_actions_registered_and_discoverable() -> None:
 
 
 def test_v090_zero_prompt_dual_gate_brain_and_mentor_prompt(tmp_path: Path) -> None:
-    from sw_cad_ai.knowledge.brain_store import EngineeringBrainStore
-    from sw_cad_ai.mcp_server.server import create_server
+    from swd_mcp.knowledge.brain_store import EngineeringBrainStore
+    from swd_mcp.mcp_server.server import create_server
 
     store = EngineeringBrainStore(tmp_path / "brain_v090.duckdb")
     result = store.consult("Build this")
@@ -339,7 +339,7 @@ def test_v090_zero_prompt_dual_gate_brain_and_mentor_prompt(tmp_path: Path) -> N
 
 
 def test_v095_import_step_component_registered_and_discoverable() -> None:
-    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
+    from swd_mcp.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
 
     by_name = {spec.name: spec for spec in SOLIDWORKS_ACTION_CATALOG}
     assert "import_step_component" in by_name
@@ -351,12 +351,12 @@ def test_v095_import_step_component_registered_and_discoverable() -> None:
 
 
 def test_v095_zero_bias_autonomy_must_clarify_native_mcp_and_web_research(tmp_path: Path) -> None:
-    from sw_cad_ai.knowledge.brain_store import (
+    from swd_mcp.knowledge.brain_store import (
         MUST_CLARIFY_INSTRUCTION,
         NATIVE_MCP_ONLY_DIRECTIVE,
         EngineeringBrainStore,
     )
-    from sw_cad_ai.mcp_server.server import create_server
+    from swd_mcp.mcp_server.server import create_server
 
     with EngineeringBrainStore(tmp_path / "brain_v095.duckdb") as store:
         minimal = store.consult("Design this in SolidWorks")

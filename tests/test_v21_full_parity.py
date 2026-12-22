@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from sw_cad_ai.bridge.dotnet_bridge import DotNetSolidWorksBridge
-from sw_cad_ai.mcp_server.server import create_server
+from swd_mcp.bridge.dotnet_bridge import DotNetSolidWorksBridge
+from swd_mcp.mcp_server.server import create_server
 
 
 def test_mcp_exposes_all_40_human_parity_tools() -> None:
@@ -34,7 +34,7 @@ def test_mcp_exposes_all_40_human_parity_tools() -> None:
 
 
 def test_live_dotnet_sidecar_reflects_swcommands_and_fails_closed() -> None:
-    exe = Path("dotnet/SwCadAi.DotNetBridge/bin/Release/net8.0-windows/SwCadAi.DotNetBridge.exe")
+    exe = Path("dotnet/SwdMcp.DotNetBridge/bin/Release/net8.0-windows/SwdMcp.DotNetBridge.exe")
     if not exe.exists():
         pytest.skip(f"Compiled .NET sidecar not found at {exe}")
 

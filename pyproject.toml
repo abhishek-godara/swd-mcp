@@ -35,9 +35,8 @@ cad = [
 ]
 
 [project.scripts]
-swd-mcp = "sw_cad_ai.cli:main"
-swd-doctor = "sw_cad_ai.cli:doctor_main"
-sw-cad-ai = "sw_cad_ai.mcp_server.server:main"
+swd-mcp = "swd_mcp.cli:main"
+swd-doctor = "swd_mcp.cli:doctor_main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

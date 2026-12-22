@@ -1,0 +1,88 @@
+"""Layer 3: Dual-engine CAD execution bridge (headless Code-CAD & SolidWorks)."""
+
+from swd_mcp.bridge.base import ExecutionBackend, HeadlessBridge
+from swd_mcp.bridge.dotnet_bridge import (
+    DEFAULT_DOTNET_BRIDGE_URL,
+    BridgeBackend,
+    DotNetSolidWorksBridge,
+    default_dotnet_exe_path,
+    resolve_bridge_backend,
+)
+from swd_mcp.bridge.solidworks_bridge import (
+    AssemblyComponentInfo,
+    AssemblyMateInfo,
+    BridgeStatus,
+    DialogActionResult,
+    DialogButtonInfo,
+    DialogEvent,
+    DialogListResult,
+    MateEntityDetail,
+    SolidWorksAssemblyMatesResult,
+    SolidWorksBridge,
+    SolidWorksExportResult,
+    SolidWorksInspectionResult,
+    SwHealthReport,
+    WhatsWrongItem,
+)
+from swd_mcp.bridge.sw_catalog import (
+    ALL_WORKBENCHES,
+    SOLIDWORKS_ACTION_CATALOG,
+    DiscoveryResult,
+    SolidWorksActionSpec,
+    WorkbenchName,
+    discover_solidworks_actions,
+)
+from swd_mcp.bridge.sw_executor import (
+    BatchExecutionResult,
+    ExecutionResult,
+    ExecutionStatus,
+    SolidWorksExecutor,
+    deg_to_rad,
+    mm_to_m,
+)
+from swd_mcp.bridge.sw_visual import (
+    CapturedView,
+    MassAndBoundsSummary,
+    SolidWorksVisualReport,
+    capture_solidworks_visual,
+)
+
+__all__ = [
+    "ALL_WORKBENCHES",
+    "AssemblyComponentInfo",
+    "AssemblyMateInfo",
+    "BatchExecutionResult",
+    "BridgeBackend",
+    "BridgeStatus",
+    "CapturedView",
+    "DEFAULT_DOTNET_BRIDGE_URL",
+    "DialogActionResult",
+    "DialogButtonInfo",
+    "DialogEvent",
+    "DialogListResult",
+    "DiscoveryResult",
+    "DotNetSolidWorksBridge",
+    "ExecutionBackend",
+    "ExecutionResult",
+    "ExecutionStatus",
+    "HeadlessBridge",
+    "MassAndBoundsSummary",
+    "MateEntityDetail",
+    "SOLIDWORKS_ACTION_CATALOG",
+    "SolidWorksActionSpec",
+    "SolidWorksAssemblyMatesResult",
+    "SolidWorksBridge",
+    "SolidWorksExecutor",
+    "SolidWorksExportResult",
+    "SolidWorksInspectionResult",
+    "SolidWorksVisualReport",
+    "SwHealthReport",
+    "WhatsWrongItem",
+    "WorkbenchName",
+    "capture_solidworks_visual",
+    "default_dotnet_exe_path",
+    "deg_to_rad",
+    "discover_solidworks_actions",
+    "mm_to_m",
+    "resolve_bridge_backend",
+]

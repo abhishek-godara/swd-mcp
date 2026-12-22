@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from sw_cad_ai.bridge import BridgeStatus, SolidWorksBridge
-from sw_cad_ai.bridge.solidworks_bridge import _default_connect_com
-from sw_cad_ai.mcp_server import create_server
-from sw_cad_ai.solvers import PE_DISCLAIMER_BANNER
+from swd_mcp.bridge import BridgeStatus, SolidWorksBridge
+from swd_mcp.bridge.solidworks_bridge import _default_connect_com
+from swd_mcp.mcp_server import create_server
+from swd_mcp.solvers import PE_DISCLAIMER_BANNER
 
 
 def _call_mcp_tool(server, name: str, arguments: dict) -> dict:
@@ -378,7 +378,7 @@ def test_default_connect_com_rot_fallback_and_fail_closed(monkeypatch: pytest.Mo
 
 
 def test_call_or_attr_does_not_invoke_pywin32_com_dispatch_objects() -> None:
-    from sw_cad_ai.bridge.solidworks_bridge import _call_or_attr
+    from swd_mcp.bridge.solidworks_bridge import _call_or_attr
 
     class FakeCDispatch:
         def __init__(self, **attrs) -> None:

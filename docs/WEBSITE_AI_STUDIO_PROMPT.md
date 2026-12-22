@@ -10,13 +10,13 @@ You are building a sleek, static, client-side React + TypeScript + Tailwind CSS 
 ## Ground-Truth Project Facts (DO NOT invent stars, fake testimonials, benchmarks, or cloud backends)
 - Name: `swd-mcp` (SolidWorks MCP Server + Engineering Skill)
 - Version: `3.2.0` | License: `PolyForm-Noncommercial-1.0.0` (free for individuals/students/research, no commercial use) | Maintainer: `abhishek-godara`
-- GitHub Repository: `https://github.com/abhishek-godara/sw-cad-ai`
+- GitHub Repository: `https://github.com/abhishek-godara/swd-mcp`
 - Official MCP Registry ID: `io.github.abhishek-godara/swd-mcp`
 - Manifests in repo: `server.json`, `glama.json`, `mcpb/manifest.json`, `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.github/ISSUE_TEMPLATE/compatibility-report.yml`, `.github/ISSUE_TEMPLATE/bug-report.yml`, `SECURITY.md`, `CONTRIBUTING.md`, `docs/gallery/starter-prompts.md`
 - Authorship note (be transparent and proud): Human-architected, AI-assisted, and multi-agent swarm built.
 - Primary verified live environment: **SolidWorks 2026 (`34.0.0`)**, English UI (`en`), **Windows 11 x64**. Other versions (2020–2025) and non-English locales are marked **Community Testing Needed**.
 - Architecture & numbers (exact — do not alter):
-  - Early-bound `.NET 8` STA sidecar (`SwCadAi.DotNetBridge.exe`) referencing **11** installed SolidWorks interop DLLs: `sldworks`, `swconst`, `swcommands`, `cosworks`, `swmotionstudy`, `swdimxpert`, `sw3dprinter`, `SWRoutingLib`, `sldcostingapi`, `dsgnchk`, `sustainability`.
+  - Early-bound `.NET 8` STA sidecar (`SwdMcp.DotNetBridge.exe`) referencing **11** installed SolidWorks interop DLLs: `sldworks`, `swconst`, `swcommands`, `cosworks`, `swmotionstudy`, `swdimxpert`, `sw3dprinter`, `SWRoutingLib`, `sldcostingapi`, `dsgnchk`, `sustainability`.
   - Python `3.11+` MCP server over local **`stdio`** (zero open MCP ports; sidecar binds strictly to loopback `http://127.0.0.1:8788/`).
   - **54** eager MCP tools, **248** typed catalog actions across **14** workbenches, **3,523** reflected `swCommands_e`.
   - **5-Tier Control Ladder**:
@@ -101,7 +101,7 @@ You are building a sleek, static, client-side React + TypeScript + Tailwind CSS 
      - **Community Testing Needed**: SolidWorks 2020–2025, non-English UI locales (`de`, `fr`, `es`, `zh`, `ja`), Microsoft Store Claude Desktop path variations, non-tested client setups.
      - **Unsupported / Out of Scope**: macOS/Linux native SolidWorks COM, public HTTP/cloud tunneling, headless batch SolidWorks server licensing.
    - Known limitations list (unsigned local `.exe`, plane names vary by UI locale, GitHub Actions does not run live SolidWorks, `run_sw_python` requires user caution).
-   - Direct CTA button to open the **Compatibility Report** GitHub Issue Template (`https://github.com/abhishek-godara/sw-cad-ai/issues/new?template=compatibility-report.yml`) with reminder to attach redacted `swd-doctor --json`.
+   - Direct CTA button to open the **Compatibility Report** GitHub Issue Template (`https://github.com/abhishek-godara/swd-mcp/issues/new?template=compatibility-report.yml`) with reminder to attach redacted `swd-doctor --json`.
 
 6. **`/skill` — `swd-engineering` Portable Zero-Hardcoding Skill**
    - Explain the **Zero-Hardcoding Core Law** (no embedded fastener tables, clearance numbers, bearing recipes, or printer presets).

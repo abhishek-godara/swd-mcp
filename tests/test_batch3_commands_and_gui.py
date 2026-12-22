@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sw_cad_ai.bridge.sw_batch3 import (
+from swd_mcp.bridge.sw_batch3 import (
     discover_sw_commands,
     get_active_pmp_state,
     gui_capture_window,
@@ -15,7 +15,7 @@ from sw_cad_ai.bridge.sw_batch3 import (
     run_sw_command,
     validate_hwnd_target,
 )
-from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG
+from swd_mcp.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG
 
 
 def test_catalog_hits_100_actions_with_batch3() -> None:

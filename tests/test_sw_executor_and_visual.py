@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from PIL import Image
 import pytest
 
-from sw_cad_ai.bridge import (
+from swd_mcp.bridge import (
     ALL_WORKBENCHES,
     SOLIDWORKS_ACTION_CATALOG,
     BridgeStatus,
@@ -18,7 +18,7 @@ from sw_cad_ai.bridge import (
     capture_solidworks_visual,
     discover_solidworks_actions,
 )
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.mcp_server import create_server
 
 
 def test_action_catalog_covers_8_workbenches_and_dynamic_discovery() -> None:
@@ -490,7 +490,7 @@ def test_v070_catalog_registers_all_sketch_feature_and_mate_actions() -> None:
         "add_mate",
         "add_mate_by_ray",
     }
-    from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG
+    from swd_mcp.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG
 
     by_name = {a.name: a for a in SOLIDWORKS_ACTION_CATALOG}
     assert expected.issubset(by_name.keys())

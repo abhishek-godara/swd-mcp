@@ -65,12 +65,12 @@ jobs:
         shell: pwsh
         run: |
           # Note:
-          # - tests/test_dotnet_bridge.py requires a locally compiled SwCadAi.DotNetBridge.exe.
+          # - tests/test_dotnet_bridge.py requires a locally compiled SwdMcp.DotNetBridge.exe.
           # - tests/test_step_auditor.py, test_kinematics_and_access.py,
           #   test_assembly_blueprint_and_takeover.py, and test_smoke.py require optional
           #   heavy CAD wheels (build123d / quiddity) installed via `pip install -e ".[dev,cad]"`.
           # - Live .NET sidecar tests inside test_v21_full_parity.py and test_v30_full_parity.py
-          #   skip automatically when SwCadAi.DotNetBridge.exe is absent.
+          #   skip automatically when SwdMcp.DotNetBridge.exe is absent.
           python -m pytest -q `
             --ignore=tests/test_dotnet_bridge.py `
             --ignore=tests/test_step_auditor.py `
@@ -119,8 +119,8 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      - name: Build SwCadAi.DotNetBridge (Release, x64)
+      - name: Build SwdMcp.DotNetBridge (Release, x64)
         if: steps.sw_dlls.outputs.present == 'true'
         shell: pwsh
         run: |
-          dotnet build dotnet/SwCadAi.DotNetBridge/SwCadAi.DotNetBridge.csproj -c Release --nologo
+          dotnet build dotnet/SwdMcp.DotNetBridge/SwdMcp.DotNetBridge.csproj -c Release --nologo

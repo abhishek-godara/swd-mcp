@@ -11,11 +11,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/abhishek-godara/sw-cad-ai.git"
+    "url": "https://github.com/abhishek-godara/swd-mcp.git"
   },
-  "homepage": "https://github.com/abhishek-godara/sw-cad-ai",
-  "documentation": "https://github.com/abhishek-godara/sw-cad-ai#readme",
-  "support": "https://github.com/abhishek-godara/sw-cad-ai/issues",
+  "homepage": "https://github.com/abhishek-godara/swd-mcp",
+  "documentation": "https://github.com/abhishek-godara/swd-mcp#readme",
+  "support": "https://github.com/abhishek-godara/swd-mcp/issues",
   "license": "PolyForm-Noncommercial-1.0.0",
   "keywords": [
     "solidworks",
@@ -36,12 +36,12 @@
   },
   "server": {
     "type": "python",
-    "entry_point": "src/sw_cad_ai/mcp_server/server.py",
+    "entry_point": "src/swd_mcp/mcp_server/server.py",
     "mcp_config": {
       "command": "python",
       "args": [
         "-m",
-        "sw_cad_ai.mcp_server.server"
+        "swd_mcp.mcp_server.server"
       ],
       "env": {
         "PYTHONPATH": "${__dirname}/src",

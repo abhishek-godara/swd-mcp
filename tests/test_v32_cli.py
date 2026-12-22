@@ -12,14 +12,14 @@ import tomllib
 
 import pytest
 
-from sw_cad_ai import cli
+from swd_mcp import cli
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _make_fake_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
-    (repo / "src" / "sw_cad_ai").mkdir(parents=True)
+    (repo / "src" / "swd_mcp").mkdir(parents=True)
     (repo / "pyproject.toml").write_text('[project]\nname = "swd-mcp"\n', encoding="utf-8")
     skill_dir = repo / "skills" / "swd-engineering"
     (skill_dir / "references").mkdir(parents=True)
@@ -35,7 +35,7 @@ def test_build_client_config_entry_schemas_and_escaping(tmp_path: Path) -> None:
     std_entry = cli.build_client_config_entry("claude-desktop", py_exe, repo)
     assert "type" not in std_entry
     assert std_entry["command"] == str(py_exe)
-    assert std_entry["args"] == ["-m", "sw_cad_ai.mcp_server.server"]
+    assert std_entry["args"] == ["-m", "swd_mcp.mcp_server.server"]
     assert std_entry["env"]["PYTHONPATH"] == str(repo / "src")
     assert "SW_CAD_AI_AUTO_START_DOTNET" not in std_entry["env"]
 
@@ -268,7 +268,7 @@ def test_run_setup_all_clients_and_install_skill(tmp_path: Path) -> None:
 
 def test_run_doctor_checks_warnings_and_readonly_schema(tmp_path: Path) -> None:
     repo = _make_fake_repo(tmp_path)
-    sidecar = repo / "sidecar" / "SwCadAi.DotNetBridge.exe"
+    sidecar = repo / "sidecar" / "SwdMcp.DotNetBridge.exe"
     sidecar.parent.mkdir(parents=True)
     sidecar.write_bytes(b"")
 
@@ -295,7 +295,7 @@ def test_run_doctor_checks_warnings_and_readonly_schema(tmp_path: Path) -> None:
         health_probe={"reachable": False, "url": "http://127.0.0.1:8788/health", "status": "unavailable"},
         locale_info={"ui_language_id": 1031, "ui_locale": "de_DE", "is_english": False},
         dependencies=[
-            {"module": "sw_cad_ai", "package": "swd-mcp", "tier": "core", "installed": True, "version": "0.5.0"},
+            {"module": "swd_mcp", "package": "swd-mcp", "tier": "core", "installed": True, "version": "0.5.0"},
             {"module": "trimesh", "package": "trimesh", "tier": "optional", "installed": True, "version": "4.0.0"},
         ],
     )
@@ -367,7 +367,7 @@ def test_run_selftest_offline_and_mock_commands_endpoint() -> None:
 
 def test_cli_main_dispatch_json_and_default_serve(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     called = {"serve": 0}
-    import sw_cad_ai.mcp_server.server as srv_mod
+    import swd_mcp.mcp_server.server as srv_mod
 
     monkeypatch.setattr(srv_mod, "main", lambda: called.__setitem__("serve", called["serve"] + 1))
     assert cli.main([]) == 0

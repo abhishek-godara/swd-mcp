@@ -65,7 +65,7 @@
   <rect x="48" y="226" width="466" height="244" rx="12" fill="#101827" stroke="#0e7490" stroke-width="1.4"/>
   <rect x="48" y="226" width="466" height="4" rx="2" fill="#0ea5e9"/>
   <text x="68" y="254" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700">swd-mcp Python MCP Server</text>
-  <text x="312" y="254" fill="#38bdf8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">sw_cad_ai · Python 3.10+</text>
+  <text x="312" y="254" fill="#38bdf8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">swd_mcp · Python 3.10+</text>
 
   <!-- Sub-card 1 -->
   <g transform="translate(68,272)">

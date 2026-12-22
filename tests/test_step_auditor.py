@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from sw_cad_ai.auditor import (
+from swd_mcp.auditor import (
     Severity,
     audit_step_file,
     build_clean_assembly_step,

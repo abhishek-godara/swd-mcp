@@ -1,4 +1,4 @@
-"""Offline unit tests for sw_cad_ai.perception (annotator + DfAM heatmaps)."""
+"""Offline unit tests for swd_mcp.perception (annotator + DfAM heatmaps)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 import trimesh
 from PIL import Image, ImageDraw
 
-from sw_cad_ai.perception import (
+from swd_mcp.perception import (
     analyze_mesh_overhangs,
     analyze_mesh_wall_thickness,
     analyze_pair_clearances,

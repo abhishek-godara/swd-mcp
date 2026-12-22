@@ -9,13 +9,13 @@ import urllib.request
 
 import pytest
 
-from sw_cad_ai.advisor import (
+from swd_mcp.advisor import (
     adjust_design_equations,
     consult_design_guide,
     finalize_design_plan,
 )
-from sw_cad_ai.knowledge import KnowledgeStore, resolve_gemini_api_key
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.knowledge import KnowledgeStore, resolve_gemini_api_key
+from swd_mcp.mcp_server import create_server
 
 
 def test_knowledge_store_ingests_starter_guides_offline_bm25(tmp_path: Path) -> None:

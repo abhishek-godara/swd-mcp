@@ -7,14 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from sw_cad_ai.bridge.sw_batch2 import (
+from swd_mcp.bridge.sw_batch2 import (
     AssemblySnapshot,
     compute_assembly_diff,
     create_working_copy_file,
     execute_batch2_action,
     suggest_action_and_params,
 )
-from sw_cad_ai.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
+from swd_mcp.bridge.sw_catalog import SOLIDWORKS_ACTION_CATALOG, discover_solidworks_actions
 
 
 def test_batch2_catalog_contains_all_16_new_actions() -> None:

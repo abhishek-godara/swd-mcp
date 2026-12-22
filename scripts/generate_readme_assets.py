@@ -32,12 +32,12 @@ SRC_DIR = REPO_ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from sw_cad_ai.perception import (  # noqa: E402
+from swd_mcp.perception import (  # noqa: E402
     render_mesh_heatmap_sheet,
     render_som_and_grid_overlay,
     render_visual_diff_overlay,
 )
-from sw_cad_ai.perception.heatmaps import _rasterize_mesh_view  # noqa: E402
+from swd_mcp.perception.heatmaps import _rasterize_mesh_view  # noqa: E402
 
 ASSETS_DIR = REPO_ROOT / "assets"
 SAMPLES_DIR = ASSETS_DIR / "samples"
@@ -599,7 +599,7 @@ def build_architecture_svg() -> str:
   <rect x="48" y="226" width="466" height="244" rx="12" fill="#101827" stroke="#0e7490" stroke-width="1.4"/>
   <rect x="48" y="226" width="466" height="4" rx="2" fill="#0ea5e9"/>
   <text x="68" y="254" fill="#f8fafc" font-family="{FONT_SANS}" font-size="15.5" font-weight="700">swd-mcp Python MCP Server</text>
-  <text x="312" y="254" fill="#38bdf8" font-family="{FONT_MONO}" font-size="11">sw_cad_ai · Python 3.10+</text>
+  <text x="312" y="254" fill="#38bdf8" font-family="{FONT_MONO}" font-size="11">swd_mcp · Python 3.10+</text>
 
   <!-- Sub-card 1 -->
   <g transform="translate(68,272)">
@@ -1236,7 +1236,7 @@ def render_all_assets() -> None:
         ET.fromstring(content)  # strict XML well-formedness check
         print(f"SVG OK: {path.relative_to(REPO_ROOT)} ({path.stat().st_size:,} B)")
 
-    # 2. Generate 4 real perception PNGs via sw_cad_ai.perception
+    # 2. Generate 4 real perception PNGs via swd_mcp.perception
     with tempfile.TemporaryDirectory(prefix="swd_assets_") as td:
         tmp = Path(td)
 

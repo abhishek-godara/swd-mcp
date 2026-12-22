@@ -1,6 +1,6 @@
 # Contributing to `swd-mcp`
 
-Thank you for helping improve `swd-mcp` (`https://github.com/abhishek-godara/sw-cad-ai`).
+Thank you for helping improve `swd-mcp` (`https://github.com/abhishek-godara/swd-mcp`).
 
 ## Authorship & Transparency
 
@@ -14,7 +14,7 @@ Thank you for helping improve `swd-mcp` (`https://github.com/abhishek-godara/sw-
 High-value contributions that do not require rewriting core COM plumbing:
 
 1. **Localized plane-name & UI label maps** — Document and map standard plane names (`Front`/`Top`/`Right`), default feature names, and common `#32770` dialog strings for German (`de`), French (`fr`), Spanish (`es`), Chinese (`zh`), Japanese (`ja`), and other SolidWorks locales.
-2. **Catalog parity & schema tests** — Add offline unit tests validating `src/sw_cad_ai/bridge/sw_catalog.py` action parameters, workbench coverage, manifest JSON/YAML schemas, or edge cases in perception heatmaps/diffs.
+2. **Catalog parity & schema tests** — Add offline unit tests validating `src/swd_mcp/bridge/sw_catalog.py` action parameters, workbench coverage, manifest JSON/YAML schemas, or edge cases in perception heatmaps/diffs.
 3. **Prompt Gallery additions** — Add ethical **"Learn-by-Inspecting"** entries to [`docs/gallery/starter-prompts.md`](docs/gallery/starter-prompts.md) following the exact academic-integrity, Grill-First (no hardcoded fastener/clearance recipes!), Feature Tree Study Guide, and Break-and-Modify format.
 4. **SolidWorks 2020–2025 compatibility reports** — Test on your licensed version, UI locale, or MCP client and submit a report using the **SolidWorks Compatibility Report** issue template with redacted `swd-doctor --json` output.
 5. **Documentation & client config improvements** — Keep setup instructions accurate across Claude Desktop, Claude Code, Cursor, VS Code (`.mcp.json` vs legacy `.vscode/mcp.json`), Gemini CLI, Antigravity, and Codex CLI.
@@ -46,9 +46,9 @@ If you also installed the optional heavy CAD wheels (`pip install -e ".[dev,cad]
 ```
 
 ### 2. Live SolidWorks Verification (Required for COM / C# / UIA / GUI Changes)
-GitHub CI skips `.NET 8` compilation when `SolidWorks.Interop.sldworks.dll` is absent. Before merging changes under `dotnet/SwCadAi.DotNetBridge/`, `src/sw_cad_ai/bridge/`, or `swd-engineering`:
+GitHub CI skips `.NET 8` compilation when `SolidWorks.Interop.sldworks.dll` is absent. Before merging changes under `dotnet/SwdMcp.DotNetBridge/`, `src/swd_mcp/bridge/`, or `swd-engineering`:
 
-- [ ] `dotnet build dotnet/SwCadAi.DotNetBridge/SwCadAi.DotNetBridge.csproj -c Release` succeeds with **0 warnings / 0 errors**.
+- [ ] `dotnet build dotnet/SwdMcp.DotNetBridge/SwdMcp.DotNetBridge.csproj -c Release` succeeds with **0 warnings / 0 errors**.
 - [ ] Tested against a single visible `SLDWORKS.exe` (never spawned duplicates; record exact SolidWorks version & UI locale in the PR).
 - [ ] Visible tab count stays `<= 2` before and after the action (`get_sw_health_and_memory`).
 - [ ] No unhandled `#32770` dialogs left open (`list_sw_dialogs`).

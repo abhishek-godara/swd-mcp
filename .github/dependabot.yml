@@ -19,7 +19,7 @@ updates:
       - "github-actions"
 
   - package-ecosystem: "nuget"
-    directory: "/dotnet/SwCadAi.DotNetBridge"
+    directory: "/dotnet/SwdMcp.DotNetBridge"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 5

@@ -21,7 +21,7 @@
     Defaults to all detected/supported local clients.
 
 .PARAMETER SkipDotNetBuild
-    Skip building SwCadAi.DotNetBridge even when the .NET 8 SDK is present.
+    Skip building SwdMcp.DotNetBridge even when the .NET 8 SDK is present.
 
 .PARAMETER DryRun
     Show all planned actions without cloning, installing, building, or editing configs.
@@ -46,7 +46,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$RepoUrl = "https://github.com/abhishek-godara/sw-cad-ai.git"
+$RepoUrl = "https://github.com/abhishek-godara/swd-mcp.git"
 
 function Write-Step {
     param([string]$Message)
@@ -111,7 +111,7 @@ $ScriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { "" }
 $IsLocalRepo = (
     $ScriptRoot -and
     (Test-Path (Join-Path $ScriptRoot "pyproject.toml")) -and
-    (Test-Path (Join-Path $ScriptRoot "src\sw_cad_ai"))
+    (Test-Path (Join-Path $ScriptRoot "src\swd_mcp"))
 )
 
 if ($IsLocalRepo -and -not $PSBoundParameters.ContainsKey("InstallDir")) {
@@ -232,9 +232,9 @@ else {
 
 # 5. Check for .NET 8 sidecar binary (build Release only if absent and SDK installed)
 Write-Step "Checking .NET 8 SolidWorks COM sidecar..."
-$PrebuiltSidecar = Join-Path $TargetRepo "sidecar\SwCadAi.DotNetBridge.exe"
-$ReleaseSidecar = Join-Path $TargetRepo "dotnet\SwCadAi.DotNetBridge\bin\Release\net8.0-windows\SwCadAi.DotNetBridge.exe"
-$CsprojPath = Join-Path $TargetRepo "dotnet\SwCadAi.DotNetBridge\SwCadAi.DotNetBridge.csproj"
+$PrebuiltSidecar = Join-Path $TargetRepo "sidecar\SwdMcp.DotNetBridge.exe"
+$ReleaseSidecar = Join-Path $TargetRepo "dotnet\SwdMcp.DotNetBridge\bin\Release\net8.0-windows\SwdMcp.DotNetBridge.exe"
+$CsprojPath = Join-Path $TargetRepo "dotnet\SwdMcp.DotNetBridge\SwdMcp.DotNetBridge.csproj"
 
 if (Test-Path $PrebuiltSidecar) {
     Write-Note "Found prebuilt self-contained sidecar: $PrebuiltSidecar"
@@ -263,7 +263,7 @@ else {
             Write-Note "DRY RUN: dotnet build -c Release `"$CsprojPath`""
         }
         else {
-            Write-Note "Building Release SwCadAi.DotNetBridge..."
+            Write-Note "Building Release SwdMcp.DotNetBridge..."
             & $dotnetCmd.Source build -c Release $CsprojPath
             if ($LASTEXITCODE -ne 0) {
                 Write-WarnLine "dotnet build exited with code $LASTEXITCODE. Python tools still work; check SolidWorks interop DLL paths."
@@ -278,7 +278,7 @@ else {
         Write-Note "     dotnet build -c Release `"$CsprojPath`""
     }
 }
-Write-Note "Security note: locally built or release-bundled SwCadAi.DotNetBridge.exe is unsigned unless separately Authenticode-signed."
+Write-Note "Security note: locally built or release-bundled SwdMcp.DotNetBridge.exe is unsigned unless separately Authenticode-signed."
 
 # 6. Run read-only swd-doctor
 Write-Step "Running read-only diagnostics (swd-doctor)..."
@@ -289,7 +289,7 @@ elseif (Test-Path $VenvDoctor) {
     & $VenvDoctor
 }
 elseif (Test-Path $VenvPython) {
-    & $VenvPython -m sw_cad_ai.cli doctor
+    & $VenvPython -m swd_mcp.cli doctor
 }
 else {
     Write-WarnLine "swd-doctor not yet installed; skipping diagnostics."
@@ -313,7 +313,7 @@ else {
         & $VenvCli @SetupArgs
     }
     else {
-        & $VenvPython -m sw_cad_ai.cli @SetupArgs
+        & $VenvPython -m swd_mcp.cli @SetupArgs
     }
 }
 

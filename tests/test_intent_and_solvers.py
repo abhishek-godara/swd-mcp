@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from sw_cad_ai.intent import (
+from swd_mcp.intent import (
     ClarifierEngine,
     DesignIntentIR,
     EarsRequirement,
@@ -16,7 +16,7 @@ from sw_cad_ai.intent import (
     SuhDependency,
     analyze_suh_coupling,
 )
-from sw_cad_ai.solvers import (
+from swd_mcp.solvers import (
     PE_DISCLAIMER_BANNER,
     CncDfmInput,
     CoatingSpec,

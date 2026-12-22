@@ -32,7 +32,7 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 
 ## Visual Perception & Geometry Truth
 
-`swd-mcp` ships built-in visual perception helpers (`sw_cad_ai.perception`) so both human reviewers and multimodal AI clients can inspect manufacturability, UI targets, and geometry deltas in a single glance:
+`swd-mcp` ships built-in visual perception helpers (`swd_mcp.perception`) so both human reviewers and multimodal AI clients can inspect manufacturability, UI targets, and geometry deltas in a single glance:
 
 <table width="100%">
   <tr>
@@ -62,7 +62,7 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 </table>
 
 <p align="center">
-  <sub><strong>Sample honesty note:</strong> The four images above are deterministic sample renders produced offline by <code>sw_cad_ai.perception</code> via <a href="./scripts/generate_readme_assets.py"><code>scripts/generate_readme_assets.py</code></a> on synthetic CAD-like geometry and wireframe UI panels — not edited mockups.</sub>
+  <sub><strong>Sample honesty note:</strong> The four images above are deterministic sample renders produced offline by <code>swd_mcp.perception</code> via <a href="./scripts/generate_readme_assets.py"><code>scripts/generate_readme_assets.py</code></a> on synthetic CAD-like geometry and wireframe UI panels — not edited mockups.</sub>
 </p>
 
 ### Live SolidWorks 2026 (`34.0.0`) Re-Verification Snapshot
@@ -105,7 +105,7 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 Open PowerShell and run (preview first with `-DryRun` if you prefer inspecting [`install.ps1`](./install.ps1)):
 
 ```powershell
-irm https://raw.githubusercontent.com/abhishek-godara/sw-cad-ai/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/install.ps1 | iex
 ```
 
 From a local clone you can pass flags explicitly:
@@ -116,7 +116,7 @@ From a local clone you can pass flags explicitly:
 
 ### Option B: Claude Desktop `.mcpb` Drag-and-Drop
 
-For non-coders using Claude Desktop on Windows: download the latest `.mcpb` bundle from [**GitHub Releases**](https://github.com/abhishek-godara/sw-cad-ai/releases) (packaged via [`scripts/publish_sidecar.ps1`](./scripts/publish_sidecar.ps1) and [`mcpb/manifest.json`](./mcpb/manifest.json)) and drag it into Claude Desktop Extensions.
+For non-coders using Claude Desktop on Windows: download the latest `.mcpb` bundle from [**GitHub Releases**](https://github.com/abhishek-godara/swd-mcp/releases) (packaged via [`scripts/publish_sidecar.ps1`](./scripts/publish_sidecar.ps1) and [`mcpb/manifest.json`](./mcpb/manifest.json)) and drag it into Claude Desktop Extensions.
 
 > **SmartScreen note:** Self-compiled/community `.exe` sidecars are currently unsigned — verify release SHA-256 checksums or build directly from source if Windows SmartScreen prompts you.
 
@@ -150,7 +150,7 @@ python -m venv .venv
 .\.venv\Scripts\pytest.exe -v
 
 # Build the early-bound .NET 8 sidecar (requires SolidWorks API redist DLLs)
-dotnet build dotnet/SwCadAi.DotNetBridge/SwCadAi.DotNetBridge.csproj -c Release
+dotnet build dotnet/SwdMcp.DotNetBridge/SwdMcp.DotNetBridge.csproj -c Release
 $env:SW_CAD_AI_BACKEND = "dotnet"
 swd-mcp serve
 ```
@@ -223,13 +223,12 @@ Every project below has real strengths and serves slightly different needs. Data
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — Core neuro-symbolic layering and data-flow notes
 - [`CHANGELOG.md`](./CHANGELOG.md) — Release history from `v0.1.0` onward
 - [`samples/`](./samples/) — Offline parametric demo fixtures ([`clean_bracket_assembly.step`](./samples/clean_bracket_assembly.step), [`flawed_bracket_assembly.step`](./samples/flawed_bracket_assembly.step), [`flawed_audit_report.md`](./samples/flawed_audit_report.md))
-- [`research/`](./research/) — Domain research dossiers (CAD agents, papers, SolidWorks COM traps, DFM/standards, assembly audits, agent UX)
 
 ---
 
 ## Contributing & License
 
-Contributions are welcome — see [**`CONTRIBUTING.md`**](./CONTRIBUTING.md), browse [**`good-first-issue`**](https://github.com/abhishek-godara/sw-cad-ai/labels/good-first-issue) (localized plane-name maps, catalog parity tests, Prompt Gallery entries, SW 2022–2025 verification), and submit environment results with the [**Compatibility Report template**](./.github/ISSUE_TEMPLATE/compatibility-report.yml) or bugs via [**Bug Report**](./.github/ISSUE_TEMPLATE/bug-report.yml). Security issues should follow [**`SECURITY.md`**](./SECURITY.md).
+Contributions are welcome — see [**`CONTRIBUTING.md`**](./CONTRIBUTING.md), browse [**`good-first-issue`**](https://github.com/abhishek-godara/swd-mcp/labels/good-first-issue) (localized plane-name maps, catalog parity tests, Prompt Gallery entries, SW 2022–2025 verification), and submit environment results with the [**Compatibility Report template**](./.github/ISSUE_TEMPLATE/compatibility-report.yml) or bugs via [**Bug Report**](./.github/ISSUE_TEMPLATE/bug-report.yml). Security issues should follow [**`SECURITY.md`**](./SECURITY.md).
 
 Released under the [**PolyForm Noncommercial License 1.0.0**](./LICENSE) — free for individual, student, hobbyist, and non-commercial research use. Commercial use requires separate written permission from the maintainer.
 

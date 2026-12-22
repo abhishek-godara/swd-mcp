@@ -1,4 +1,4 @@
-# `sw-cad-ai` v0.1.0 Architecture Specification
+# `swd-mcp` v0.1.0 Architecture Specification
 
 Distilled from [03_Deep_Architecture_Synthesis_And_Build_Blueprints.md](./03_Deep_Architecture_Synthesis_And_Build_Blueprints.md).
 
@@ -29,7 +29,7 @@ mcp_server  (MCP tool surface & structured receipts)
 
 ---
 
-## v0.1.0 Module Breakdown (`src/sw_cad_ai/`)
+## v0.1.0 Module Breakdown (`src/swd_mcp/`)
 
 ### 1. `intent` — Proactive Elicitation & Digital Thread
 - **Role (Layer 1):** Transforms ambiguous engineering prompts into validated, unambiguous specifications before any geometry is generated.

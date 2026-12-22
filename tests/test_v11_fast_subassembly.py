@@ -11,16 +11,16 @@ from typing import Any
 
 import pytest
 
-from sw_cad_ai.assembly import plan_assembly_blueprint
-from sw_cad_ai.bridge import (
+from swd_mcp.assembly import plan_assembly_blueprint
+from swd_mcp.bridge import (
     BridgeStatus,
     ExecutionStatus,
     SolidWorksBridge,
     SolidWorksExecutor,
     discover_solidworks_actions,
 )
-from sw_cad_ai.knowledge import EngineeringBrainStore
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.knowledge import EngineeringBrainStore
+from swd_mcp.mcp_server import create_server
 
 
 def _free_port() -> int:

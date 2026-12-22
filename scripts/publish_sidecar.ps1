@@ -3,12 +3,12 @@
     Publish the self-contained win-x64 .NET 8 sidecar and package the .mcpb bundle.
 
 .DESCRIPTION
-    Publishes SwCadAi.DotNetBridge as a self-contained single-directory win-x64
+    Publishes SwdMcp.DotNetBridge as a self-contained single-directory win-x64
     deployment into dist\sidecar, then packages dist\swd-mcp-v3.2-win-x64.mcpb
     (ZIP archive) combining mcpb\manifest.json (when present), server source
     files, skill files (when present), and the published sidecar.
 
-    Note: The published SwCadAi.DotNetBridge.exe is unsigned unless separately
+    Note: The published SwdMcp.DotNetBridge.exe is unsigned unless separately
     Authenticode-signed in a release pipeline.
 #>
 
@@ -24,7 +24,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$CsprojPath = Join-Path $RepoRoot "dotnet\SwCadAi.DotNetBridge\SwCadAi.DotNetBridge.csproj"
+$CsprojPath = Join-Path $RepoRoot "dotnet\SwdMcp.DotNetBridge\SwdMcp.DotNetBridge.csproj"
 
 if (-not (Test-Path $CsprojPath)) {
     throw "Could not find sidecar project at $CsprojPath"
@@ -59,7 +59,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE."
 }
 
-$SidecarExe = Join-Path $SidecarOut "SwCadAi.DotNetBridge.exe"
+$SidecarExe = Join-Path $SidecarOut "SwdMcp.DotNetBridge.exe"
 if (-not (Test-Path $SidecarExe)) {
     throw "Expected published executable missing: $SidecarExe"
 }
@@ -136,4 +136,4 @@ $Hash = (Get-FileHash -Path $BundlePath -Algorithm SHA256).Hash
 Write-Host "[publish_sidecar] Sidecar : $SidecarExe" -ForegroundColor Green
 Write-Host "[publish_sidecar] Bundle  : $BundlePath" -ForegroundColor Green
 Write-Host "[publish_sidecar] SHA256  : $Hash" -ForegroundColor Green
-Write-Host "[publish_sidecar] Note    : SwCadAi.DotNetBridge.exe is unsigned unless separately Authenticode-signed." -ForegroundColor Yellow
+Write-Host "[publish_sidecar] Note    : SwdMcp.DotNetBridge.exe is unsigned unless separately Authenticode-signed." -ForegroundColor Yellow

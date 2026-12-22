@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from sw_cad_ai.bridge import (
+from swd_mcp.bridge import (
     BridgeStatus,
     DotNetSolidWorksBridge,
     ExecutionStatus,
@@ -20,7 +20,7 @@ from sw_cad_ai.bridge import (
     default_dotnet_exe_path,
     resolve_bridge_backend,
 )
-from sw_cad_ai.mcp_server import create_server
+from swd_mcp.mcp_server import create_server
 
 
 def _free_port() -> int:
@@ -41,7 +41,7 @@ def test_resolve_bridge_backend_and_release_exe_exists(monkeypatch: pytest.Monke
         resolve_bridge_backend("invalid_backend")
 
     exe = default_dotnet_exe_path()
-    assert exe is not None and exe.is_file(), "Release SwCadAi.DotNetBridge.exe must be built."
+    assert exe is not None and exe.is_file(), "Release SwdMcp.DotNetBridge.exe must be built."
 
 
 def test_live_dotnet_sidecar_exe_health_and_fail_closed() -> None:
