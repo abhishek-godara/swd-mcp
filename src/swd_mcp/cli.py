@@ -1448,7 +1448,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_test = sub.add_parser("selftest", help="Run deterministic offline self-tests without touching SolidWorks.")
     p_test.add_argument("--json", action="store_true", help="Print JSON output.")
 
-    sub.add_parser("serve", help="Run the swd-mcp MCP server over stdio.")
+    p_serve = sub.add_parser("serve", help="Run the swd-mcp MCP server (default: local stdio; optional: --transport http --remote-safe).")
+    p_serve.add_argument("--transport", choices=("stdio", "http"), default="stdio", help="Transport mode (default: stdio).")
+    p_serve.add_argument("--remote-safe", action="store_true", help="Lock down HTTP mode (no run_sw_python/gui_*, auth token, Host/Origin, --allowed-dir sandbox).")
+    p_serve.add_argument("--host", default="127.0.0.1", help="Bind host for HTTP mode (default: 127.0.0.1).")
+    p_serve.add_argument("--port", type=int, default=8765, help="Bind port for HTTP mode (default: 8765).")
+    p_serve.add_argument("--allowed-dir", default=None, help="Dedicated CAD workspace folder allowed in --remote-safe mode.")
+    p_serve.add_argument("--auth-token", default=None, help="Bearer token for HTTP mode (or set SWD_REMOTE_TOKEN; auto-generated if omitted).")
+    p_serve.add_argument("--allowed-host", action="append", default=[], help="Extra allowed Host header for tunnel domain (repeatable).")
+    p_serve.add_argument("--allowed-origin", action="append", default=[], help="Allowed browser Origin header (repeatable).")
     return parser
 
 
@@ -1465,6 +1473,29 @@ def main(argv: list[str] | None = None) -> int:
     ns = parser.parse_args(args_list)
 
     if ns.command in (None, "serve"):
+        if getattr(ns, "transport", "stdio") == "http":
+            if not ns.remote_safe:
+                print(
+                    "Error: Refusing unguarded HTTP server. Pass --remote-safe --allowed-dir <CAD_FOLDER> "
+                    "to enable Streamable HTTP safely (blocks run_sw_python & raw GUI tools, requires auth).",
+                    file=sys.stderr,
+                )
+                return 2
+            if not ns.allowed_dir:
+                print("Error: --allowed-dir <CAD_FOLDER> is required with --remote-safe.", file=sys.stderr)
+                return 2
+            from swd_mcp.remote import serve_remote_http
+
+            serve_remote_http(
+                allowed_dir=ns.allowed_dir,
+                host=ns.host,
+                port=ns.port,
+                auth_token=ns.auth_token,
+                allowed_hosts=ns.allowed_host,
+                allowed_origins=ns.allowed_origin,
+            )
+            return 0
+
         from swd_mcp.mcp_server.server import main as server_main
 
         server_main()

@@ -1,0 +1,360 @@
+"""Opt-in Remote-Safe Streamable HTTP edition for web chatbots (ChatGPT, Claude.ai, mobile).
+
+Default local ``stdio`` mode in ``swd_mcp.mcp_server.server`` is completely untouched.
+This module wraps ``create_server()`` ONLY when invoked with ``--transport http --remote-safe``.
+
+Security controls enforced in remote-safe mode:
+- Removes arbitrary-code & raw Win32 desktop-control tools (``run_sw_python``, ``gui_*``,
+  ``uia_action``, ``respond_sw_dialog``) from the MCP surface and blocks matching actions
+  inside ``execute_solidworks_action`` / ``execute_solidworks_batch``.
+- Sandboxes file-path arguments to a single ``--allowed-dir`` CAD workspace folder
+  (resolves symlinks and rejects ``..`` path traversal).
+- Requires constant-time Bearer token auth on every ``/mcp`` request (returns HTTP 401).
+- Enforces strict ``Host`` and ``Origin`` allowlists via MCP ``TransportSecuritySettings``
+  plus outer ASGI check (returns HTTP 403 on DNS-rebinding attempts).
+- Exposes only a minimal unauthenticated ``GET /healthz`` liveness probe (zero secrets/paths).
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+from pathlib import Path
+import secrets
+from typing import Any, Callable, Iterable
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
+
+REMOTE_BLOCKED_TOOLS: frozenset[str] = frozenset(
+    {
+        "run_sw_python",
+        "gui_click_grounded",
+        "gui_drag_grounded",
+        "gui_send_keys",
+        "gui_capture_window",
+        "uia_action",
+        "respond_sw_dialog",
+        "export_feedback_bundle",
+        "get_session_telemetry",
+    }
+)
+
+REMOTE_BLOCKED_ACTIONS: frozenset[str] = frozenset(
+    {
+        "run_sw_python",
+        "gui_click_grounded",
+        "gui_drag_grounded",
+        "gui_send_keys",
+        "gui_capture_window",
+        "uia_action",
+        "create_working_copy",
+    }
+)
+
+_PATH_ARG_NAMES: frozenset[str] = frozenset(
+    {
+        "path",
+        "file_path",
+        "step_path",
+        "output_path",
+        "output_dir",
+        "mesh_path",
+        "secondary_mesh_path",
+        "mesh_a_path",
+        "mesh_b_path",
+        "before_path",
+        "after_path",
+        "left_path",
+        "right_path",
+        "meta_path",
+        "folder_path",
+        "db_path",
+        "template_path",
+        "source_path",
+        "dest_dir",
+        "script_path",
+        "working_dir",
+        "cad_path",
+        "export_path",
+        "save_path",
+    }
+)
+
+
+def generate_remote_token() -> str:
+    """Generate a URL-safe 256-bit bearer token."""
+    return secrets.token_urlsafe(32)
+
+
+def is_path_within_allowed_dir(candidate: str | Path, allowed_dir: Path) -> bool:
+    """Return True only when ``candidate`` resolves inside ``allowed_dir``."""
+    raw = str(candidate).strip()
+    if not raw or raw == ":memory:":
+        return raw == ":memory:"
+    root = allowed_dir.expanduser().resolve()
+    try:
+        target = Path(raw).expanduser().resolve()
+    except OSError:
+        return False
+    return target == root or root in target.parents
+
+
+def _collect_path_violations(obj: Any, allowed_dir: Path, prefix: str = "") -> list[str]:
+    violations: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            key = str(k)
+            full_key = f"{prefix}.{key}" if prefix else key
+            if key in _PATH_ARG_NAMES and isinstance(v, str) and v.strip():
+                if not is_path_within_allowed_dir(v, allowed_dir):
+                    violations.append(f"{full_key}='{v}'")
+            elif key in ("paths", "image_paths") and isinstance(v, list):
+                for idx, item in enumerate(v):
+                    if isinstance(item, str) and item.strip():
+                        if not is_path_within_allowed_dir(item, allowed_dir):
+                            violations.append(f"{full_key}[{idx}]='{item}'")
+            else:
+                violations.extend(_collect_path_violations(v, allowed_dir, full_key))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            violations.extend(_collect_path_violations(item, allowed_dir, f"{prefix}[{idx}]"))
+    return violations
+
+
+def validate_remote_tool_call(
+    tool_name: str,
+    arguments: dict[str, Any] | None,
+    *,
+    allowed_dir: Path,
+) -> str | None:
+    """Return an error message if a remote tool call violates sandbox policy, else None."""
+    if tool_name in REMOTE_BLOCKED_TOOLS:
+        return f"Tool '{tool_name}' is disabled in --remote-safe mode."
+
+    args = arguments or {}
+    if tool_name == "execute_solidworks_action":
+        act = str(args.get("action", "")).strip().lower()
+        if act in REMOTE_BLOCKED_ACTIONS:
+            return f"Action '{act}' is disabled in --remote-safe mode."
+    elif tool_name == "execute_solidworks_batch":
+        actions = args.get("actions") or []
+        if isinstance(actions, list):
+            for idx, step in enumerate(actions):
+                if isinstance(step, dict):
+                    act = str(step.get("action", "")).strip().lower()
+                    if act in REMOTE_BLOCKED_ACTIONS:
+                        return f"Batch step {idx} action '{act}' is disabled in --remote-safe mode."
+
+    violations = _collect_path_violations(args, allowed_dir)
+    if violations:
+        return (
+            f"Path access outside --allowed-dir ({allowed_dir.resolve()}) is blocked in --remote-safe mode: "
+            + ", ".join(violations[:5])
+        )
+    return None
+
+
+def create_remote_safe_server(allowed_dir: str | Path) -> MCPServer:
+    """Create a locked-down MCPServer for remote Streamable HTTP without altering local stdio."""
+    from swd_mcp.mcp_server.server import create_server
+
+    root = Path(allowed_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+
+    mcp = create_server()
+
+    # Remove blocked PC-control / script / log-dump tools from MCP list_tools()
+    for tool_name in REMOTE_BLOCKED_TOOLS:
+        try:
+            mcp.remove_tool(tool_name)
+        except Exception:
+            pass
+
+    # Wrap tool execution to enforce REMOTE_BLOCKED_ACTIONS & --allowed-dir path sandbox
+    orig_call_tool = mcp._handle_call_tool
+
+    async def _guarded_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
+        err = validate_remote_tool_call(name, arguments, allowed_dir=root)
+        if err is not None:
+            raise PermissionError(err)
+        return await orig_call_tool(name, arguments)
+
+    mcp._handle_call_tool = _guarded_call_tool  # type: ignore[method-assign]
+    return mcp
+
+
+def _normalize_host_header(host_header: str) -> str:
+    raw = host_header.strip().lower()
+    if raw.startswith("["):
+        end = raw.find("]")
+        return raw[: end + 1] if end != -1 else raw
+    return raw.split(":", 1)[0]
+
+
+def _extract_header(headers: Iterable[tuple[bytes, bytes]], name: str) -> str:
+    target = name.lower().encode("latin-1")
+    for k, v in headers:
+        if k.lower() == target:
+            return v.decode("latin-1")
+    return ""
+
+
+async def _send_json_response(send: Callable[..., Any], status: int, payload: dict[str, Any]) -> None:
+    body = json.dumps(payload).encode("utf-8")
+    await send(
+        {
+            "type": "http.response.start",
+            "status": status,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode("ascii")),
+                (b"cache-control", b"no-store"),
+            ],
+        }
+    )
+    await send({"type": "http.response.body", "body": body})
+
+
+class RemoteSafeAuthMiddleware:
+    """ASGI guard enforcing Host/Origin allowlists, Bearer token auth, and minimal /healthz."""
+
+    def __init__(
+        self,
+        app: Any,
+        *,
+        auth_token: str,
+        allowed_hosts: set[str],
+        allowed_origins: set[str],
+    ) -> None:
+        self.app = app
+        self.auth_token = auth_token
+        self.allowed_hosts = {h.lower() for h in allowed_hosts}
+        self.allowed_origins = {o.lower().rstrip("/") for o in allowed_origins}
+
+    async def __call__(self, scope: dict[str, Any], receive: Callable[..., Any], send: Callable[..., Any]) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        method = str(scope.get("method", "GET")).upper()
+        headers = scope.get("headers", [])
+
+        # Minimal unauthenticated liveness check (leaks zero paths, versions, or secrets)
+        if method == "GET" and path == "/healthz":
+            await _send_json_response(send, 200, {"status": "ok", "mode": "remote-safe"})
+            return
+
+        # 1. Strict Host header allowlist (blocks DNS rebinding)
+        host_raw = _extract_header(headers, "host")
+        host_only = _normalize_host_header(host_raw)
+        if not host_only or (
+            host_only not in self.allowed_hosts and host_raw.strip().lower() not in self.allowed_hosts
+        ):
+            await _send_json_response(send, 403, {"error": "forbidden_host"})
+            return
+
+        # 2. Strict Origin allowlist when browser sends Origin header
+        origin_raw = _extract_header(headers, "origin").strip().lower().rstrip("/")
+        if origin_raw and origin_raw not in self.allowed_origins:
+            await _send_json_response(send, 403, {"error": "forbidden_origin"})
+            return
+
+        # 3. Constant-time Bearer token authentication
+        auth_header = _extract_header(headers, "authorization").strip()
+        expected = f"Bearer {self.auth_token}"
+        if not auth_header or not hmac.compare_digest(auth_header.encode("utf-8"), expected.encode("utf-8")):
+            await _send_json_response(send, 401, {"error": "unauthorized"})
+            return
+
+        await self.app(scope, receive, send)
+
+
+def build_remote_http_app(
+    *,
+    allowed_dir: str | Path,
+    auth_token: str,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    allowed_hosts: list[str] | None = None,
+    allowed_origins: list[str] | None = None,
+    streamable_http_path: str = "/mcp",
+) -> Any:
+    """Build a hardened Starlette/ASGI app serving Streamable HTTP in --remote-safe mode."""
+    if not auth_token or len(auth_token) < 16:
+        raise ValueError("Remote-safe mode requires an auth token of at least 16 characters.")
+
+    host_set: set[str] = {"127.0.0.1", "localhost", "[::1]", f"127.0.0.1:{port}", f"localhost:{port}"}
+    if host not in ("0.0.0.0", "::", ""):
+        host_set.add(host.lower())
+        host_set.add(f"{host.lower()}:{port}")
+    for h in allowed_hosts or []:
+        clean = h.strip().lower()
+        if clean:
+            host_set.add(clean)
+
+    origin_set: set[str] = set()
+    for o in allowed_origins or []:
+        clean = o.strip().lower().rstrip("/")
+        if clean:
+            origin_set.add(clean)
+
+    mcp = create_remote_safe_server(allowed_dir=allowed_dir)
+    # Use outer RemoteSafeAuthMiddleware for exact Host/Origin enforcement, and mirror into MCP settings
+    transport_sec = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=sorted(host_set),
+        allowed_origins=sorted(origin_set),
+    )
+    inner_app = mcp.streamable_http_app(
+        streamable_http_path=streamable_http_path,
+        stateless_http=True,
+        host=host,
+        transport_security=transport_sec,
+    )
+    return RemoteSafeAuthMiddleware(
+        inner_app,
+        auth_token=auth_token,
+        allowed_hosts=host_set,
+        allowed_origins=origin_set,
+    )
+
+
+def serve_remote_http(
+    *,
+    allowed_dir: str | Path,
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    auth_token: str | None = None,
+    allowed_hosts: list[str] | None = None,
+    allowed_origins: list[str] | None = None,
+) -> None:
+    """Run the hardened Streamable HTTP MCP server using uvicorn."""
+    import uvicorn
+
+    token = (auth_token or os.environ.get("SWD_REMOTE_TOKEN", "")).strip()
+    generated = False
+    if not token:
+        token = generate_remote_token()
+        generated = True
+
+    resolved_dir = Path(allowed_dir).expanduser().resolve()
+    app = build_remote_http_app(
+        allowed_dir=resolved_dir,
+        auth_token=token,
+        host=host,
+        port=port,
+        allowed_hosts=allowed_hosts,
+        allowed_origins=allowed_origins,
+    )
+
+    print(f"[swd-mcp remote-safe] Listening on http://{host}:{port}/mcp")
+    print(f"[swd-mcp remote-safe] Health probe: http://{host}:{port}/healthz")
+    print(f"[swd-mcp remote-safe] Sandbox dir : {resolved_dir}")
+    print(f"[swd-mcp remote-safe] Blocked tools: {', '.join(sorted(REMOTE_BLOCKED_TOOLS))}")
+    if generated:
+        print(f"[swd-mcp remote-safe] Generated bearer token (save now, shown once): {token}")
+
+    uvicorn.run(app, host=host, port=port, log_level="info")

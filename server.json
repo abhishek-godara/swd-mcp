@@ -3,7 +3,7 @@
   "name": "io.github.abhishek-godara/swd-mcp",
   "title": "swd-mcp",
   "description": "Local Windows x64 stdio SolidWorks MCP server (.NET 8 + Python, 54 tools, SW 2026 verified).",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "repository": {
     "url": "https://github.com/abhishek-godara/swd-mcp",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "swd-mcp",
-      "version": "3.2.0",
+      "version": "3.3.0",
       "runtimeHint": "python",
       "transport": {
         "type": "stdio"

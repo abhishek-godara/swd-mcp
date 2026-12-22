@@ -2,7 +2,7 @@
   "manifest_version": "0.2",
   "name": "swd-mcp",
   "display_name": "swd-mcp — SolidWorks MCP Server",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Local Windows x64 stdio MCP server for SolidWorks (early-bound .NET 8 STA sidecar + Python 54-tool server, verified live on SolidWorks 2026).",
   "long_description": "Connects MCP clients over local stdio to a licensed Windows x64 SolidWorks session using an early-bound .NET 8 STA sidecar (11 SolidWorks interop DLLs, 248 typed catalog actions across 14 workbenches, 3,523 reflected swCommands_e), Per-Monitor v2 DPI-aware Windows UIA with Set-of-Mark targeting, PID-locked Win32 GUI fallback, guarded run_sw_python escape hatch, Option C visual perception heatmaps/diffs/contact sheets, geometry truth and empirical DOF wiggle, and local redacted JSONL logging. Enforces 1 SLDWORKS.exe max, <= 2 visible tabs, RAM/hang checks, and explicit dialog handling. Tools are discovered dynamically at runtime (tools_generated: true). Requires Windows x64, Python 3.11+, and a locally installed SolidWorks license.",
   "author": {

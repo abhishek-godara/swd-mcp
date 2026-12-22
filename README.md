@@ -97,7 +97,14 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 
 ---
 
-## 60-Second Windows Install (Non-Coders & Engineers)
+## 60-Second Windows Install (Two Editions — Pick What You Need)
+
+| Edition | Best For | Release Artifact / Command |
+| --- | --- | --- |
+| **Local Desktop (`stdio` / `.mcpb`)** | Antigravity, Claude Desktop, Claude Code, Cursor, VS Code, Gemini CLI, Codex *(default — full 54 tools, zero open ports)* | `swd-mcp-v3.3-desktop-win-x64.mcpb` or `install.ps1` |
+| **Remote / Web Chatbot (`--remote-safe`)** | Web ChatGPT, Claude.ai, mobile, or another laptop connecting to your SolidWorks PC *(no `run_sw_python` or raw GUI, token auth, `--allowed-dir` sandbox)* | `swd-mcp-v3.3-remote-web-win-x64.zip` — see [**`docs/REMOTE_WEB_CHATBOT_SETUP.md`**](./docs/REMOTE_WEB_CHATBOT_SETUP.md) |
+
+Build both release artifacts locally via [`scripts/publish_releases.ps1`](./scripts/publish_releases.ps1).
 
 **Prerequisites:** Windows 10/11 x64, a licensed desktop install of SolidWorks (verified on 2026), Python 3.11+ (or `uv`), and optionally the `.NET 8` SDK if building the sidecar locally.
 
@@ -171,7 +178,7 @@ Registry & packaging manifests live at [`server.json`](./server.json), [`glama.j
 | `.NET 8` build on GitHub-hosted runners | **Skipped on CI** | Runs automatically only when SolidWorks interop redist DLLs are present on the runner |
 | SolidWorks **2022–2025** & non-English UI locales | **Beta / Community** | Not yet live-verified by maintainers; help by filing a [Compatibility Report](./.github/ISSUE_TEMPLATE/compatibility-report.yml) |
 | Add-in DLLs (`cosworks`, `swmotionstudy`, `swdimxpert`, `sw3dprinter`, `SWRoutingLib`, `sldcostingapi`, `dsgnchk`, `sustainability`) | **Compiled / License-Gated** | Referenced at build time; runtime handlers fail closed with explicit `unavailable` messages when an add-in or license is absent |
-| Web ChatGPT / Claude.ai / Gemini remote HTTP tunnels | **Unsupported** | Deliberately excluded from default flow due to RCE / DNS-rebinding risk (see [`SECURITY.md`](./SECURITY.md)) |
+| Web ChatGPT / Claude.ai / mobile (`--remote-safe` HTTP) | **Opt-In / Offline Tested** | Separate edition (`--transport http --remote-safe --allowed-dir ...`): strips `run_sw_python`/raw GUI, enforces bearer auth + `Host`/`Origin` allowlist + folder sandbox (see [`docs/REMOTE_WEB_CHATBOT_SETUP.md`](./docs/REMOTE_WEB_CHATBOT_SETUP.md)) |
 | macOS / Linux | **Unsupported** | SolidWorks COM is Windows-only (offline Python intent/solver/STEP tools can still be inspected separately) |
 
 ---
