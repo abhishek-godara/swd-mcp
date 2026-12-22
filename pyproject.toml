@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swd-mcp"
-version = "1.0.0"
+version = "3.2.0"
 description = "Senior Mechanical CAD AI and SolidWorks MCP neuro-symbolic engineering copilot"
 readme = "README.md"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [
@@ -35,7 +35,8 @@ cad = [
 ]
 
 [project.scripts]
-swd-mcp = "sw_cad_ai.mcp_server.server:main"
+swd-mcp = "sw_cad_ai.cli:main"
+swd-doctor = "sw_cad_ai.cli:doctor_main"
 sw-cad-ai = "sw_cad_ai.mcp_server.server:main"
 
 [tool.setuptools.packages.find]

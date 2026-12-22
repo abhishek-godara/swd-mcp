@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" role="img" aria-labelledby="hero-title hero-desc">
+  <title id="hero-title">swd-mcp — Early-Bound .NET 8 SolidWorks MCP Server</title>
+  <desc id="hero-desc">Dark-engineering CAD banner showing swd-mcp stats, isometric bracket assembly, and datum triad.</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070b13"/>
+      <stop offset="52%" stop-color="#0c1526"/>
+      <stop offset="100%" stop-color="#09111f"/>
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="0.22" cy="0.38" r="0.45">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRight" cx="0.78" cy="0.52" r="0.38">
+      <stop offset="0%" stop-color="#3b82f6" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#6366f1" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wordGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="72%" stop-color="#e2e8f0"/>
+      <stop offset="100%" stop-color="#7dd3fc"/>
+    </linearGradient>
+    <linearGradient id="cadTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2c4f7a"/>
+      <stop offset="100%" stop-color="#1e3a5f"/>
+    </linearGradient>
+    <linearGradient id="cadTopBright" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#336094"/>
+      <stop offset="100%" stop-color="#204068"/>
+    </linearGradient>
+    <linearGradient id="cadTopAccent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0284c7" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0.80"/>
+    </linearGradient>
+    <linearGradient id="cadLeft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b3556"/>
+      <stop offset="100%" stop-color="#0f2138"/>
+    </linearGradient>
+    <linearGradient id="cadRight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#142945"/>
+      <stop offset="100%" stop-color="#0b1829"/>
+    </linearGradient>
+    <linearGradient id="cylSide" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#122842"/>
+      <stop offset="35%" stop-color="#2f6196"/>
+      <stop offset="100%" stop-color="#102238"/>
+    </linearGradient>
+    <linearGradient id="pinSide" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#155e3c"/>
+      <stop offset="36%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#0f3d28"/>
+    </linearGradient>
+    <pattern id="gridMinor" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-opacity="0.55" stroke-width="0.7"/>
+    </pattern>
+    <pattern id="gridMajor" width="96" height="96" patternUnits="userSpaceOnUse">
+      <rect width="96" height="96" fill="url(#gridMinor)"/>
+      <path d="M 96 0 L 0 0 0 96" fill="none" stroke="#334155" stroke-opacity="0.52" stroke-width="1.0"/>
+    </pattern>
+    <marker id="dimArrowStart" viewBox="0 0 8 8" refX="1" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 8 1 L 1 4 L 8 7 z" fill="#38bdf8" fill-opacity="0.7"/>
+    </marker>
+    <marker id="dimArrowEnd" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 7 4 L 0 7 z" fill="#38bdf8" fill-opacity="0.7"/>
+    </marker>
+    <clipPath id="outerClip">
+      <rect x="0" y="0" width="1280" height="400" rx="18"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#outerClip)">
+    <rect width="1280" height="400" fill="url(#bgGrad)"/>
+    <rect width="1280" height="400" fill="url(#gridMajor)"/>
+    <rect width="1280" height="400" fill="url(#glowLeft)"/>
+    <rect width="1280" height="400" fill="url(#glowRight)"/>
+
+    <!-- Subtle top accent bar -->
+    <rect x="0" y="0" width="1280" height="3" fill="#0ea5e9" fill-opacity="0.75"/>
+    <rect x="68" y="0" width="220" height="3" fill="#22c55e" fill-opacity="0.95"/>
+
+    <!-- Engineering drawing sheet corner registration marks -->
+    <g stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.4" fill="none">
+      <path d="M 22 40 L 22 22 L 40 22"/>
+      <path d="M 1240 22 L 1258 22 L 1258 40"/>
+      <path d="M 22 360 L 22 378 L 40 378"/>
+      <path d="M 1240 378 L 1258 378 L 1258 360"/>
+    </g>
+    <text x="1116" y="34" fill="#64748b" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" letter-spacing="1.2">DWG: SWD-MCP-V3.2</text>
+
+    <!-- Soft vertical hairline divider keeping typography crisp -->
+    <line x1="726" y1="54" x2="726" y2="348" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3,6"/>
+
+    <!-- Right-side isometric CAD assembly -->
+    <g>
+      <polygon points="932.2,172.4 1111.0,275.6 984.3,348.7 805.6,245.5" fill="#0ea5e9" fill-opacity="0.06" stroke="#38bdf8" stroke-opacity="0.22" stroke-dasharray="5,5" stroke-width="1"/><polygon points="824.2,208.9 988.1,303.5 988.1,277.8 824.2,183.2" fill="url(#cadLeft)" stroke="#38bdf8" stroke-opacity="0.62" stroke-width="1.2" stroke-linejoin="round"/><polygon points="1092.3,243.3 988.1,303.5 988.1,277.8 1092.3,217.5" fill="url(#cadRight)" stroke="#38bdf8" stroke-opacity="0.62" stroke-width="1.2" stroke-linejoin="round"/><polygon points="928.5,123.0 1092.3,217.5 988.1,277.8 824.2,183.2" fill="url(#cadTop)" stroke="#38bdf8" stroke-opacity="0.62" stroke-width="1.2" stroke-linejoin="round"/><polygon points="898.7,140.2 1062.5,234.8 1062.5,123.0 898.7,28.3" fill="url(#cadLeft)" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.25" stroke-linejoin="round"/><polygon points="1092.3,217.5 1062.5,234.8 1062.5,123.0 1092.3,105.8" fill="url(#cadRight)" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.25" stroke-linejoin="round"/><polygon points="928.5,11.2 1092.3,105.8 1062.5,123.0 898.7,28.3" fill="url(#cadTopBright)" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.25" stroke-linejoin="round"/><polygon points="876.4,101.5 980.6,161.6 980.6,135.9 876.4,75.7" fill="#1e3a5f" stroke="#7dd3fc" stroke-opacity="0.8" stroke-width="1.25" stroke-linejoin="round"/><polygon points="1032.8,131.6 980.6,161.6 980.6,135.9 1032.8,105.8" fill="#152c4a" stroke="#7dd3fc" stroke-opacity="0.8" stroke-width="1.25" stroke-linejoin="round"/><polygon points="928.5,45.6 1032.8,105.8 980.6,135.9 876.4,75.7" fill="url(#cadTopAccent)" stroke="#7dd3fc" stroke-opacity="0.8" stroke-width="1.25" stroke-linejoin="round"/><polygon points="846.6,178.8 861.5,187.4 921.0,71.3 906.1,62.8" fill="#224168" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.05" stroke-linejoin="round"/><polygon points="921.0,153.1 861.5,187.4 921.0,71.3" fill="#162d4c" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.05" stroke-linejoin="round"/><line x1="973.2" y1="230.4" x2="973.2" y2="58.5" stroke="#22c55e" stroke-opacity="0.65" stroke-width="1.2" stroke-dasharray="4,4"/><polygon points="939.1,210.7 940.1,214.1 942.1,217.3 945.1,220.3 949.0,222.9 953.5,225.1 958.7,226.9 964.3,228.0 970.2,228.6 976.2,228.6 982.0,228.0 987.6,226.9 992.8,225.1 997.4,222.9 1001.2,220.3 1004.2,217.3 1006.2,214.1 1007.3,207.2 1007.3,210.7 1007.3,232.2 1007.3,228.7 1006.2,235.6 1004.2,238.8 1001.2,241.8 997.4,244.4 992.8,246.6 987.6,248.4 982.0,249.5 976.2,250.1 970.2,250.1 964.3,249.5 958.7,248.4 953.5,246.6 949.0,244.4 945.1,241.8 942.1,238.8 940.1,235.6 939.1,232.2" fill="url(#cylSide)" stroke="#7dd3fc" stroke-opacity="0.64" stroke-width="1.0" stroke-linejoin="round"/><polygon points="997.4,222.9 992.8,225.1 987.6,226.9 982.0,228.0 976.2,228.6 970.2,228.6 964.3,228.0 958.7,226.9 953.5,225.1 949.0,222.9 945.1,220.3 942.1,217.3 940.1,214.1 939.1,210.7 939.1,207.2 940.1,203.8 942.1,200.6 945.1,197.6 949.0,195.0 953.5,192.8 958.7,191.0 964.3,189.9 970.2,189.3 976.2,189.3 982.0,189.9 987.6,191.0 992.8,192.8 997.4,195.0 1001.2,197.6 1004.2,200.6 1006.2,203.8 1007.3,207.2 1007.3,210.7 1006.2,214.1 1004.2,217.3 1001.2,220.3" fill="#254873" stroke="#7dd3fc" stroke-opacity="0.80" stroke-width="1.2" stroke-linejoin="round"/><polygon points="985.8,216.3 983.4,217.4 980.7,218.3 977.8,218.9 974.7,219.2 971.6,219.2 968.5,218.9 965.6,218.3 962.9,217.4 960.5,216.3 958.5,214.9 956.9,213.3 955.9,211.6 955.3,209.9 955.3,208.0 955.9,206.3 956.9,204.6 958.5,203.0 960.5,201.6 962.9,200.5 965.6,199.6 968.5,199.0 971.6,198.7 974.7,198.7 977.8,199.0 980.7,199.6 983.4,200.5 985.8,201.6 987.8,203.0 989.4,204.6 990.5,206.3 991.0,208.0 991.0,209.9 990.5,211.6 989.4,213.3 987.8,214.9" fill="#0a111e" stroke="#7dd3fc" stroke-opacity="0.75" stroke-width="1.1"/><polygon points="956.4,93.7 956.9,95.4 957.9,97.0 959.4,98.4 961.3,99.7 963.5,100.8 966.0,101.7 968.8,102.2 971.7,102.5 974.6,102.5 977.5,102.2 980.3,101.7 982.8,100.8 985.1,99.7 987.0,98.4 988.4,97.0 989.4,95.4 990.0,92.0 990.0,93.7 990.0,166.8 990.0,165.1 989.4,168.5 988.4,170.1 987.0,171.5 985.1,172.8 982.8,173.9 980.3,174.8 977.5,175.3 974.6,175.6 971.7,175.6 968.8,175.3 966.0,174.8 963.5,173.9 961.3,172.8 959.4,171.5 957.9,170.1 956.9,168.5 956.4,166.8" fill="url(#pinSide)" stroke="#86efac" stroke-opacity="0.72" stroke-width="1.0" stroke-linejoin="round"/><polygon points="985.1,99.7 982.8,100.8 980.3,101.7 977.5,102.2 974.6,102.5 971.7,102.5 968.8,102.2 966.0,101.7 963.5,100.8 961.3,99.7 959.4,98.4 957.9,97.0 956.9,95.4 956.4,93.7 956.4,92.0 956.9,90.3 957.9,88.7 959.4,87.3 961.3,86.0 963.5,84.9 966.0,84.0 968.8,83.5 971.7,83.2 974.6,83.2 977.5,83.5 980.3,84.0 982.8,84.9 985.1,86.0 987.0,87.3 988.4,88.7 989.4,90.3 990.0,92.0 990.0,93.7 989.4,95.4 988.4,97.0 987.0,98.4" fill="#4ade80" stroke="#86efac" stroke-opacity="0.90" stroke-width="1.2" stroke-linejoin="round"/><polygon points="920.1,204.1 917.1,205.5 913.7,206.6 910.0,207.2 906.1,207.5 902.3,207.2 898.6,206.6 895.2,205.5 892.2,204.1 889.7,202.4 887.9,200.4 886.8,198.3 886.4,196.1 886.8,193.8 887.9,191.7 889.7,189.7 892.2,188.0 895.2,186.6 898.6,185.5 902.3,184.9 906.1,184.6 910.0,184.9 913.7,185.5 917.1,186.6 920.1,188.0 922.6,189.7 924.4,191.7 925.5,193.8 925.9,196.1 925.5,198.3 924.4,200.4 922.6,202.4" fill="#09101d" stroke="#7dd3fc" stroke-opacity="0.72" stroke-width="1.15"/><line x1="824.2" y1="208.9" x2="806.2" y2="230.9" stroke="#64748b" stroke-opacity="0.55" stroke-width="0.9"/><line x1="988.1" y1="303.5" x2="970.1" y2="325.5" stroke="#64748b" stroke-opacity="0.55" stroke-width="0.9"/><line x1="810.2" y1="226.9" x2="974.1" y2="321.5" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1" marker-start="url(#dimArrowStart)" marker-end="url(#dimArrowEnd)"/><text x="876.1" y="291.2" fill="#7dd3fc" fill-opacity="0.82" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">88.0 mm</text><polyline points="985.3,108.4 1019.3,90.4 1089.3,90.4" fill="none" stroke="#4ade80" stroke-opacity="0.72" stroke-width="1"/><circle cx="985.3" cy="108.4" r="2.2" fill="#4ade80"/><text x="1023.3" y="84.4" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">Ø12.8 h6</text><g transform="translate(1170,322)"><circle cx="0" cy="0" r="34" fill="#0b1220" fill-opacity="0.72" stroke="#334155" stroke-width="1"/><line x1="0" y1="0" x2="22" y2="12" stroke="#ef4444" stroke-width="2.1" stroke-linecap="round"/><line x1="0" y1="0" x2="-22" y2="12" stroke="#22c55e" stroke-width="2.1" stroke-linecap="round"/><line x1="0" y1="0" x2="0" y2="-24" stroke="#3b82f6" stroke-width="2.1" stroke-linecap="round"/><circle cx="0" cy="0" r="2.6" fill="#f1f5f9"/><text x="24" y="18" fill="#fca5a5" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10" font-weight="700">X</text><text x="-30" y="18" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10" font-weight="700">Y</text><text x="-3" y="-26" fill="#93c5fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10" font-weight="700">Z</text></g>
+    </g>
+
+    <!-- Eyebrow badge -->
+    <g transform="translate(68,66)">
+      <rect width="292" height="26" rx="6" fill="#0f2138" stroke="#1e4b73" stroke-width="1.1"/>
+      <circle cx="14" cy="13" r="3.5" fill="#22c55e"/>
+      <text x="26" y="17.5" fill="#7dd3fc" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">v3.2 · WINDOWS x64 · SOURCE-AVAILABLE</text>
+    </g>
+
+    <!-- Precision geometric cube icon beside wordmark -->
+    <g transform="translate(68,118)">
+      <polygon points="28,2 52,16 28,30 4,16" fill="#38bdf8" fill-opacity="0.92" stroke="#bae6fd" stroke-width="1"/>
+      <polygon points="4,16 28,30 28,58 4,44" fill="#1d4ed8" fill-opacity="0.92" stroke="#93c5fd" stroke-width="1"/>
+      <polygon points="52,16 28,30 28,58 52,44" fill="#0f294a" stroke="#7dd3fc" stroke-width="1"/>
+      <circle cx="28" cy="30" r="3.2" fill="#f8fafc"/>
+    </g>
+
+    <!-- Main wordmark -->
+    <text x="136" y="170" fill="url(#wordGrad)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="68" font-weight="800" letter-spacing="-2.2">swd-mcp</text>
+
+    <!-- Tagline -->
+    <text x="68" y="210" fill="#cbd5e1" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="21.5" font-weight="500">Early-Bound .NET 8 SolidWorks MCP Server + Engineering Skill</text>
+    <text x="68" y="239" fill="#7c93b0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5">Closed-loop CAD verification  ·  DPI-aware UIA SoM  ·  Hard runtime safety rails</text>
+
+    <!-- Stat pills -->
+    <g transform="translate(68,266)"><rect width="158" height="32" rx="16" fill="#0c2238" stroke="#1e4b73" stroke-width="1.2"/><circle cx="15" cy="16" r="3.2" fill="#38bdf8"/><text x="27" y="20.5" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="600">11 Interop DLLs</text></g><g transform="translate(238,266)"><rect width="150" height="32" rx="16" fill="#0c2238" stroke="#1e4b73" stroke-width="1.2"/><circle cx="15" cy="16" r="3.2" fill="#38bdf8"/><text x="27" y="20.5" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="600">54 Eager Tools</text></g><g transform="translate(400,266)"><rect width="182" height="32" rx="16" fill="#171c3a" stroke="#373f82" stroke-width="1.2"/><circle cx="15" cy="16" r="3.2" fill="#818cf8"/><text x="27" y="20.5" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="600">248 Catalog Actions</text></g><g transform="translate(68,310)"><rect width="180" height="32" rx="16" fill="#171c3a" stroke="#373f82" stroke-width="1.2"/><circle cx="15" cy="16" r="3.2" fill="#818cf8"/><text x="27" y="20.5" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="600">3,523 swCommands_e</text></g><g transform="translate(260,310)"><rect width="196" height="32" rx="16" fill="#0c2419" stroke="#1d5c3e" stroke-width="1.2"/><circle cx="15" cy="16" r="3.2" fill="#4ade80"/><text x="27" y="20.5" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="600">SW 2026 Verified Live</text></g><g transform="translate(468,310)"><rect width="208" height="32" rx="16" fill="#271d0c" stroke="#664917" stroke-width="1.2"/><circle cx="15" cy="16" r="3.2" fill="#fbbf24"/><text x="27" y="20.5" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="600">Local stdio · Noncomm.</text></g>
+  </g>
+  <rect x="0.75" y="0.75" width="1278.5" height="398.5" rx="17.5" fill="none" stroke="#2c3e58" stroke-width="1.5"/>
+</svg>

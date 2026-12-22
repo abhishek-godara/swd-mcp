@@ -1,0 +1,53 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.abhishek-godara/swd-mcp",
+  "title": "swd-mcp",
+  "description": "Local Windows x64 stdio SolidWorks MCP server (.NET 8 + Python, 54 tools, SW 2026 verified).",
+  "version": "3.2.0",
+  "repository": {
+    "url": "https://github.com/abhishek-godara/sw-cad-ai",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "swd-mcp",
+      "version": "3.2.0",
+      "runtimeHint": "python",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SW_CAD_AI_BACKEND",
+          "description": "SolidWorks bridge backend: 'dotnet' (recommended, early-bound .NET 8 STA sidecar on Windows x64) or 'python' (pywin32 fallback). Auto-detected if unset.",
+          "isRequired": false,
+          "default": "dotnet"
+        },
+        {
+          "name": "SW_CAD_AI_AUTO_START_DOTNET",
+          "description": "Set to '1' to auto-start the local .NET 8 sidecar when probing localhost:8788 fails.",
+          "isRequired": false,
+          "default": "0"
+        },
+        {
+          "name": "SW_CAD_AI_DOTNET_URL",
+          "description": "Local loopback URL for the .NET 8 sidecar (default http://127.0.0.1:8788). Do not expose to public interfaces.",
+          "isRequired": false,
+          "default": "http://127.0.0.1:8788"
+        },
+        {
+          "name": "SWD_LOGGING",
+          "description": "Enable ('1') or disable ('0') local dated JSONL tool-call logging with secret-key redaction.",
+          "isRequired": false,
+          "default": "1"
+        },
+        {
+          "name": "SWD_LOG_DIR",
+          "description": "Override directory for local JSONL logs and feedback bundles (default ~/.swd_mcp/logs).",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">swd-mcp Architecture Diagram</title>
+  <desc id="arch-desc">Architecture showing AI clients and swd-engineering skill connecting over local stdio to swd-mcp Python server, 5-tier control ladder, SolidWorks 2026 with 11 interop DLLs, and closed-loop truth feedback rail.</desc>
+  <defs>
+    <linearGradient id="archBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070c14"/>
+      <stop offset="100%" stop-color="#0c1524"/>
+    </linearGradient>
+    <pattern id="archGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#1e293b" stroke-opacity="0.48" stroke-width="0.7"/>
+    </pattern>
+    <marker id="arrCyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#22c55e"/>
+    </marker>
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#60a5fa"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="640" rx="16" fill="url(#archBg)"/>
+  <rect width="1280" height="640" rx="16" fill="url(#archGrid)"/>
+  <rect x="0.75" y="0.75" width="1278.5" height="638.5" rx="15.5" fill="none" stroke="#2c3e58" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="48" y="42" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="23" font-weight="800" letter-spacing="-0.4">swd-mcp System Architecture</text>
+  <text x="48" y="62" fill="#94a3b8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.8">Closed-loop SolidWorks 2026 automation  ·  Local stdio default  ·  11 Interop DLLs</text>
+  <rect x="1032" y="24" width="206" height="28" rx="14" fill="#0d241a" stroke="#1e5f40" stroke-width="1.1"/>
+  <circle cx="1048" cy="38" r="3.6" fill="#22c55e"/>
+  <text x="1060" y="42.5" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" font-weight="700">VERIFIED LIVE · SW 2026</text>
+
+  <!-- TOP LEFT: AI CLIENTS -->
+  <rect x="48" y="84" width="600" height="108" rx="12" fill="#101827" stroke="#2d4a73" stroke-width="1.4"/>
+  <rect x="48" y="84" width="600" height="4" rx="2" fill="#38bdf8"/>
+  <text x="68" y="112" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700">AI Clients</text>
+  <text x="150" y="112" fill="#7dd3fc" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">MCP Hosts · Windows Desktop</text>
+  <rect x="68" y="128" width="122" height="24" rx="5" fill="#17243a" stroke="#2d4a73" stroke-width="1"/><text x="129.0" y="144" text-anchor="middle" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">Claude Desktop</text><rect x="200" y="128" width="108" height="24" rx="5" fill="#17243a" stroke="#2d4a73" stroke-width="1"/><text x="254.0" y="144" text-anchor="middle" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">Claude Code</text><rect x="318" y="128" width="80" height="24" rx="5" fill="#17243a" stroke="#2d4a73" stroke-width="1"/><text x="358.0" y="144" text-anchor="middle" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">Cursor</text><rect x="408" y="128" width="88" height="24" rx="5" fill="#17243a" stroke="#2d4a73" stroke-width="1"/><text x="452.0" y="144" text-anchor="middle" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">VS Code</text><rect x="506" y="128" width="100" height="24" rx="5" fill="#17243a" stroke="#2d4a73" stroke-width="1"/><text x="556.0" y="144" text-anchor="middle" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">Gemini CLI</text><rect x="68" y="158" width="106" height="24" rx="5" fill="#17243a" stroke="#2d4a73" stroke-width="1"/><text x="121.0" y="174" text-anchor="middle" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">Antigravity</text><rect x="184" y="158" width="80" height="24" rx="5" fill="#17243a" stroke="#2d4a73" stroke-width="1"/><text x="224.0" y="174" text-anchor="middle" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">Codex</text><rect x="278" y="158" width="278" height="24" rx="5" fill="#0d261c" stroke="#1f6344" stroke-width="1"/><text x="417" y="174" text-anchor="middle" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8" font-weight="600">local stdio · .mcpb (zero open ports)</text>
+
+  <!-- Link AI Clients <-> Skill -->
+  <line x1="648" y1="138" x2="678" y2="138" stroke="#818cf8" stroke-width="2" stroke-dasharray="4,3"/>
+
+  <!-- TOP RIGHT: swd-engineering SKILL -->
+  <rect x="678" y="84" width="374" height="108" rx="12" fill="#13162b" stroke="#4c51a3" stroke-width="1.4"/>
+  <rect x="678" y="84" width="374" height="4" rx="2" fill="#818cf8"/>
+  <text x="698" y="112" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700">swd-engineering Skill</text>
+  <text x="698" y="131" fill="#a5b4fc" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">Portable zero-hardcoding engineering brain</text>
+  <g transform="translate(698,148)">
+    <rect width="90" height="26" rx="5" fill="#1e2247" stroke="#5b62c4" stroke-width="1"/>
+    <text x="45" y="17" text-anchor="middle" fill="#e0e7ff" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" font-weight="600">Modes A–E</text>
+    <rect x="100" y="0" width="104" height="26" rx="5" fill="#1e2247" stroke="#5b62c4" stroke-width="1"/>
+    <text x="152" y="17" text-anchor="middle" fill="#e0e7ff" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" font-weight="600">Grill-First</text>
+    <rect x="214" y="0" width="118" height="26" rx="5" fill="#1e2247" stroke="#5b62c4" stroke-width="1"/>
+    <text x="273" y="17" text-anchor="middle" fill="#e0e7ff" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11" font-weight="600">Deep Research</text>
+  </g>
+
+  <!-- Arrow Top -> Middle Left (MCP stdio) -->
+  <line x1="286" y1="192" x2="286" y2="224" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arrCyan)"/>
+  <rect x="298" y="198" width="132" height="20" rx="4" fill="#0c1524" stroke="#1e4b73" stroke-width="0.9"/>
+  <text x="364" y="212" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.4" font-weight="600">JSON-RPC over stdio</text>
+
+  <!-- MIDDLE LEFT: Python MCP Server -->
+  <rect x="48" y="226" width="466" height="244" rx="12" fill="#101827" stroke="#0e7490" stroke-width="1.4"/>
+  <rect x="48" y="226" width="466" height="4" rx="2" fill="#0ea5e9"/>
+  <text x="68" y="254" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700">swd-mcp Python MCP Server</text>
+  <text x="312" y="254" fill="#38bdf8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">sw_cad_ai · Python 3.10+</text>
+
+  <!-- Sub-card 1 -->
+  <g transform="translate(68,272)">
+    <rect width="426" height="54" rx="8" fill="#132238" stroke="#25547d" stroke-width="1"/>
+    <text x="16" y="23" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">54 Eager MCP Doors</text>
+    <text x="16" y="42" fill="#94a3b8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">Progressive disclosure  ·  zero context tool bloat</text>
+    <rect x="330" y="15" width="82" height="24" rx="12" fill="#0c2f4a" stroke="#38bdf8" stroke-opacity="0.6"/>
+    <text x="371" y="31" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="700">TIERED API</text>
+  </g>
+  <!-- Sub-card 2 -->
+  <g transform="translate(68,336)">
+    <rect width="426" height="54" rx="8" fill="#132238" stroke="#25547d" stroke-width="1"/>
+    <text x="16" y="23" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Option C Perception Pack</text>
+    <text x="16" y="42" fill="#94a3b8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">Contact sheets · SoM grid · Diffs · DfAM heatmaps</text>
+    <rect x="330" y="15" width="82" height="24" rx="12" fill="#0c2b22" stroke="#22c55e" stroke-opacity="0.6"/>
+    <text x="371" y="31" text-anchor="middle" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="700">NUMPY+PIL</text>
+  </g>
+  <!-- Sub-card 3 -->
+  <g transform="translate(68,400)">
+    <rect width="426" height="54" rx="8" fill="#132238" stroke="#25547d" stroke-width="1"/>
+    <text x="16" y="23" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">v3.1 Local JSONL Logs &amp; Feedback</text>
+    <text x="16" y="42" fill="#94a3b8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">Dated logs · secret redaction · SWD_LOGGING=0</text>
+    <rect x="330" y="15" width="82" height="24" rx="12" fill="#291e0d" stroke="#f59e0b" stroke-opacity="0.6"/>
+    <text x="371" y="31" text-anchor="middle" fill="#fcd34d" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="700">LOCAL ONLY</text>
+  </g>
+
+  <!-- Arrow Middle Left -> Middle Right -->
+  <line x1="514" y1="348" x2="564" y2="348" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#arrCyan)"/>
+  <text x="540" y="330" text-anchor="middle" fill="#7dd3fc" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="9.5" font-weight="600">Loopback</text>
+  <text x="540" y="341" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="9.2">127.0.0.1</text>
+
+  <!-- MIDDLE RIGHT: 5-Tier Control Ladder -->
+  <rect x="568" y="226" width="484" height="244" rx="12" fill="#101827" stroke="#3b5178" stroke-width="1.4"/>
+  <rect x="568" y="226" width="484" height="4" rx="2" fill="#60a5fa"/>
+  <text x="588" y="254" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="700">5-Tier Control Ladder</text>
+  <text x="782" y="254" fill="#94a3b8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8">fastest typed → safe fallback</text>
+  <g transform="translate(586,272)"><rect width="448" height="33" rx="6" fill="#0c2238" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1"/><rect x="0" y="0" width="32" height="33" rx="6" fill="#38bdf8" fill-opacity="0.22"/><text x="16" y="21.5" text-anchor="middle" fill="#38bdf8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13" font-weight="800">1</text><text x="44" y="21" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.8" font-weight="700">.NET 8 STA Sidecar</text><text x="436" y="20.5" text-anchor="end" fill="#cbd5e1" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8">248 Typed Actions · 14 workbenches</text></g><g transform="translate(586,310)"><rect width="448" height="33" rx="6" fill="#11203d" stroke="#60a5fa" stroke-opacity="0.45" stroke-width="1"/><rect x="0" y="0" width="32" height="33" rx="6" fill="#60a5fa" fill-opacity="0.22"/><text x="16" y="21.5" text-anchor="middle" fill="#60a5fa" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13" font-weight="800">2</text><text x="44" y="21" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.8" font-weight="700">Command Catalog</text><text x="436" y="20.5" text-anchor="end" fill="#cbd5e1" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8">3,523 Reflected swCommands_e</text></g><g transform="translate(586,348)"><rect width="448" height="33" rx="6" fill="#181d3d" stroke="#818cf8" stroke-opacity="0.45" stroke-width="1"/><rect x="0" y="0" width="32" height="33" rx="6" fill="#818cf8" fill-opacity="0.22"/><text x="16" y="21.5" text-anchor="middle" fill="#818cf8" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13" font-weight="800">3</text><text x="44" y="21" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.8" font-weight="700">DPI-Aware UIA</text><text x="436" y="20.5" text-anchor="end" fill="#cbd5e1" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8">Per-Monitor v2 · Set-of-Mark som_id</text></g><g transform="translate(586,386)"><rect width="448" height="33" rx="6" fill="#2a1f0d" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="1"/><rect x="0" y="0" width="32" height="33" rx="6" fill="#f59e0b" fill-opacity="0.22"/><text x="16" y="21.5" text-anchor="middle" fill="#f59e0b" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13" font-weight="800">4</text><text x="44" y="21" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.8" font-weight="700">PID-Locked Win32 GUI</text><text x="436" y="20.5" text-anchor="end" fill="#cbd5e1" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8">Explicit dialogs · zero focus theft</text></g><g transform="translate(586,424)"><rect width="448" height="33" rx="6" fill="#2b121b" stroke="#fb7185" stroke-opacity="0.45" stroke-width="1"/><rect x="0" y="0" width="32" height="33" rx="6" fill="#fb7185" fill-opacity="0.22"/><text x="16" y="21.5" text-anchor="middle" fill="#fb7185" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13" font-weight="800">5</text><text x="44" y="21" fill="#f1f5f9" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.8" font-weight="700">Guarded run_sw_python</text><text x="436" y="20.5" text-anchor="end" fill="#cbd5e1" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8">AST/policy-checked fallback</text></g>
+
+  <!-- Arrow Middle Right -> Bottom -->
+  <line x1="810" y1="470" x2="810" y2="504" stroke="#60a5fa" stroke-width="2.2" marker-end="url(#arrBlue)"/>
+  <rect x="556" y="476" width="242" height="20" rx="4" fill="#0c1524" stroke="#284870" stroke-width="0.9"/>
+  <text x="677" y="490" text-anchor="middle" fill="#93c5fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.2" font-weight="600">Early-Bound COM · STA Thread Only</text>
+
+  <!-- BOTTOM: Live SolidWorks 2026 + 11 Interop DLLs -->
+  <rect x="48" y="506" width="1004" height="108" rx="12" fill="#0e1b2d" stroke="#1e5940" stroke-width="1.5"/>
+  <rect x="48" y="506" width="1004" height="4" rx="2" fill="#22c55e"/>
+  <text x="70" y="534" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Live SolidWorks 2026 (34.0.0)</text>
+  <text x="330" y="534" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5" font-weight="600">·  11 Early-Bound Interop DLLs (Dispatch Blocked)</text>
+  <rect x="850" y="518" width="182" height="24" rx="12" fill="#0c261c" stroke="#22c55e" stroke-opacity="0.65"/>
+  <text x="941" y="534" text-anchor="middle" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.5" font-weight="700">SINGLE INSTANCE GUARD</text>
+  <rect x="70" y="548" width="92" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="116.0" y="564" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">sldworks</text><rect x="172" y="548" width="92" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="218.0" y="564" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">swconst</text><rect x="274" y="548" width="106" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="327.0" y="564" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">swcommands</text><rect x="390" y="548" width="92" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="436.0" y="564" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">cosworks</text><rect x="492" y="548" width="130" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="557.0" y="564" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">swmotionstudy</text><rect x="632" y="548" width="106" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="685.0" y="564" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">swdimxpert</text><rect x="70" y="578" width="114" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="127.0" y="594" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">sw3dprinter</text><rect x="194" y="578" width="122" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="255.0" y="594" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">SWRoutingLib</text><rect x="326" y="578" width="130" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="391.0" y="594" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">sldcostingapi</text><rect x="466" y="578" width="92" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="512.0" y="594" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">dsgnchk</text><rect x="568" y="578" width="138" height="24" rx="5" fill="#102136" stroke="#28507a" stroke-width="1"/><text x="637.0" y="594" text-anchor="middle" fill="#bae6fd" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.2" font-weight="600">sustainability</text>
+
+  <!-- SIDE-RETURN: Closed-Loop Truth Rail -->
+  <rect x="1084" y="84" width="156" height="530" rx="12" fill="#0b1a16" stroke="#1f6344" stroke-width="1.5"/>
+  <rect x="1084" y="84" width="156" height="4" rx="2" fill="#22c55e"/>
+  <text x="1162" y="116" text-anchor="middle" fill="#4ade80" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.8" font-weight="800" letter-spacing="0.8">CLOSED-LOOP</text>
+  <text x="1162" y="135" text-anchor="middle" fill="#f8fafc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="800">TRUTH</text>
+  <text x="1162" y="156" text-anchor="middle" fill="#86efac" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10">Verify every edit</text>
+  <line x1="1104" y1="170" x2="1220" y2="170" stroke="#1f6344" stroke-width="1"/>
+  <!-- Upward spine pulse -->
+  <line x1="1162" y1="216" x2="1162" y2="180" stroke="#22c55e" stroke-width="2" marker-end="url(#arrGreen)"/>
+  <g transform="translate(1098,224)"><rect width="128" height="36" rx="7" fill="#0d221c" stroke="#1f5940" stroke-width="1.05"/><circle cx="14" cy="18" r="3.4" fill="#4ade80"/><text x="24" y="22" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8" font-weight="600">Contact Sheets</text></g><g transform="translate(1098,270)"><rect width="128" height="36" rx="7" fill="#0d221c" stroke="#1f5940" stroke-width="1.05"/><circle cx="14" cy="18" r="3.4" fill="#4ade80"/><text x="24" y="22" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8" font-weight="600">DfAM Heatmaps</text></g><g transform="translate(1098,316)"><rect width="128" height="36" rx="7" fill="#0d221c" stroke="#1f5940" stroke-width="1.05"/><circle cx="14" cy="18" r="3.4" fill="#38bdf8"/><text x="24" y="22" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8" font-weight="600">Visual Diff</text></g><g transform="translate(1098,362)"><rect width="128" height="36" rx="7" fill="#0d221c" stroke="#1f5940" stroke-width="1.05"/><circle cx="14" cy="18" r="3.4" fill="#38bdf8"/><text x="24" y="22" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8" font-weight="600">ClosestDistance</text></g><g transform="translate(1098,408)"><rect width="128" height="36" rx="7" fill="#0d221c" stroke="#1f5940" stroke-width="1.05"/><circle cx="14" cy="18" r="3.4" fill="#a78bfa"/><text x="24" y="22" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8" font-weight="600">6-DOF Wiggle</text></g><g transform="translate(1098,454)"><rect width="128" height="36" rx="7" fill="#0d221c" stroke="#1f5940" stroke-width="1.05"/><circle cx="14" cy="18" r="3.4" fill="#fbbf24"/><text x="24" y="22" fill="#e2e8f0" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.8" font-weight="600">assembly_diff</text></g>
+  <line x1="1162" y1="560" x2="1162" y2="502" stroke="#22c55e" stroke-width="2" marker-end="url(#arrGreen)"/>
+  <text x="1162" y="592" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="9.8">Measured geometry</text>
+  <text x="1162" y="604" text-anchor="middle" fill="#6ee7b7" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="9.8">+ visual feedback</text>
+
+  <!-- Feed Bottom -> Truth Rail -->
+  <line x1="1052" y1="560" x2="1081" y2="560" stroke="#22c55e" stroke-width="2.4" marker-end="url(#arrGreen)"/>
+  <!-- Feed Truth Rail -> AI Clients / Skill (closed loop!) -->
+  <line x1="1084" y1="138" x2="1055" y2="138" stroke="#22c55e" stroke-width="2.4" marker-end="url(#arrGreen)"/>
+
+  <!-- Bottom micro-caption -->
+  <text x="48" y="630" fill="#64748b" font-family="ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Consolas, 'Liberation Mono', Menlo, monospace" font-size="10.2">All geometry exports, renders, and redacted JSONL logs remain local on disk — no telemetry, no remote cloud CAD uploads.</text>
+</svg>

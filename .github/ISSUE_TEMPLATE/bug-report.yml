@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a bug in swd-mcp (MCP server, .NET 8 sidecar, CLI, perception pack, or swd-engineering skill).
+title: "[Bug] <short summary>"
+labels:
+  - bug
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please provide enough context to reproduce the issue offline or on a licensed SolidWorks workstation.
+        **Do not paste API keys, tokens, proprietary CAD files, or unredacted customer paths.**
+
+  - type: input
+    id: component
+    attributes:
+      label: Tool / Action / Component Name
+      description: Exact MCP tool name, catalog action, CLI command, or C# file if known.
+      placeholder: "e.g., execute_solidworks_action (add_mate_by_entity_name), test_dof_wiggle, swd-doctor"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Active Backend
+      options:
+        - "dotnet (.NET 8 STA sidecar)"
+        - "python (pywin32 fallback)"
+        - "offline / CLI / perception pack (no SolidWorks)"
+        - "Unsure"
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro_steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. SolidWorks state (open doc type, visible tab count, units)
+        2. Exact tool call or CLI command with minimal parameters
+        3. What happened vs. what you expected
+    validations:
+      required: true
+
+  - type: textarea
+    id: error_output
+    attributes:
+      label: "`GetWhatsWrong` / Error Message / Traceback"
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor_summary
+    attributes:
+      label: "`swd-doctor` summary"
+      description: Run `swd-doctor` (or `swd-doctor --json`) and paste OS, Python, SolidWorks version, elevation mismatch check, and RAM summary.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: feedback_snippet
+    attributes:
+      label: Optional redacted `export_feedback_bundle` snippet
+      description: Include only the relevant redacted JSON events from `export_feedback_bundle` (secrets are auto-redacted by `SWD_LOGGING=1`, but review before posting).
+      render: json

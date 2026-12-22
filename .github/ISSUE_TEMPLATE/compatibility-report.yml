@@ -1,0 +1,103 @@
+name: SolidWorks Compatibility Report
+description: Report test results on a SolidWorks version (2020-2026), Windows UI locale, or MCP client.
+title: "[Compat] SolidWorks <version> / <locale> / <client>"
+labels:
+  - compatibility
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping map `swd-mcp` compatibility beyond our primary verified setup (SolidWorks 2026 `34.0.0`, English, Windows 11 x64).
+        **Before posting:** Remove any proprietary part names, file paths, or secrets from pasted output.
+
+  - type: dropdown
+    id: sw_version
+    attributes:
+      label: SolidWorks Version
+      options:
+        - "SolidWorks 2026 (34.x)"
+        - "SolidWorks 2025 (33.x)"
+        - "SolidWorks 2024 (32.x)"
+        - "SolidWorks 2023 (31.x)"
+        - "SolidWorks 2022 (30.x)"
+        - "SolidWorks 2021 (29.x)"
+        - "SolidWorks 2020 (28.x)"
+        - "Other / Unsure"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: ui_locale
+    attributes:
+      label: Windows / SolidWorks UI Locale
+      description: Plane names (Front/Top/Right) and dialog labels vary by locale.
+      options:
+        - "en (English)"
+        - "de (German)"
+        - "fr (French)"
+        - "es (Spanish)"
+        - "zh (Chinese)"
+        - "other (specify below)"
+    validations:
+      required: true
+
+  - type: input
+    id: ui_locale_other
+    attributes:
+      label: If "other", exact locale code & standard plane names
+      placeholder: "e.g., ja-JP — 正面 / 上面 / 右側面"
+
+  - type: dropdown
+    id: ai_client
+    attributes:
+      label: AI / MCP Client
+      options:
+        - "Claude Desktop"
+        - "Claude Code"
+        - "Cursor"
+        - "VS Code (portable .mcp.json or legacy .vscode/mcp.json)"
+        - "Gemini CLI"
+        - "Antigravity"
+        - "Codex CLI"
+        - "Other"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: overall_result
+    attributes:
+      label: Overall Result
+      options:
+        - "Pass (connects, builds, inspects, captures visuals cleanly)"
+        - "Partial (some tools or locales fail; workaround exists)"
+        - "Fail (cannot build sidecar, attach COM, or run core tools)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor_json
+    attributes:
+      label: "`swd-doctor --json` output"
+      description: Run `swd-doctor --json` (read-only; never launches SolidWorks). Redact usernames or sensitive paths if needed.
+      render: json
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: What worked, what failed, and any locale/API differences
+      placeholder: |
+        - Sidecar build (11 interop DLLs): ok / missing DLL name
+        - Core actions tested (sketch, extrude, mate, geometry catalog, capture):
+        - Any unexpected #32770 dialogs, plane-name mismatches, or COM errors:
+    validations:
+      required: true
+
+  - type: textarea
+    id: feedback_bundle
+    attributes:
+      label: Optional redacted v3.1 feedback bundle excerpt
+      description: Paste only relevant redacted entries from `export_feedback_bundle` (tool names, status, durations, errors). Do not attach confidential CAD geometry or secrets.
+      render: json
