@@ -1,0 +1,318 @@
+{
+  "capture": {
+    "sw_revision": "34.0.0",
+    "sw_pid": 93968,
+    "unique_parts": 14,
+    "total_components": 28,
+    "whats_wrong": 0,
+    "whats_wrong_features": [],
+    "section_right_ok": true,
+    "section_front_ok": true,
+    "turntable_frames": 48,
+    "explode_frames": 52,
+    "housing_stl": "C:\\Users\\Abhishek\\AppData\\Local\\Temp\\swd_ucp204_build_v3\\parts\\P204_Housing.stl",
+    "parts_bbox": [
+      {
+        "name": "P204_Housing.SLDPRT",
+        "x_mm": 127,
+        "y_mm": 69.5,
+        "z_mm": 38
+      },
+      {
+        "name": "Bearing_UC204_OuterRace.SLDPRT",
+        "x_mm": 46.96,
+        "y_mm": 48.28,
+        "z_mm": 14
+      },
+      {
+        "name": "Bearing_UC204_InnerRace.SLDPRT",
+        "x_mm": 28,
+        "y_mm": 28,
+        "z_mm": 31
+      },
+      {
+        "name": "Bearing_Ball.SLDPRT",
+        "x_mm": 7.94,
+        "y_mm": 11.11,
+        "z_mm": 7.94
+      },
+      {
+        "name": "Bearing_Cage.SLDPRT",
+        "x_mm": 35.4,
+        "y_mm": 35.4,
+        "z_mm": 8.9
+      },
+      {
+        "name": "Bearing_Seal_2RS.SLDPRT",
+        "x_mm": 40.3,
+        "y_mm": 40.3,
+        "z_mm": 1.7
+      },
+      {
+        "name": "DIN472_Circlip.SLDPRT",
+        "x_mm": 49.4,
+        "y_mm": 48.77,
+        "z_mm": 1.75
+      },
+      {
+        "name": "SetScrew_M6.SLDPRT",
+        "x_mm": 5.9,
+        "y_mm": 6.8,
+        "z_mm": 5.9
+      },
+      {
+        "name": "GreaseNipple_M6.SLDPRT",
+        "x_mm": 7,
+        "y_mm": 16.5,
+        "z_mm": 6.8
+      },
+      {
+        "name": "SteppedShaft_20mm.SLDPRT",
+        "x_mm": 26,
+        "y_mm": 26,
+        "z_mm": 100
+      },
+      {
+        "name": "ParallelKey_6x6.SLDPRT",
+        "x_mm": 5.92,
+        "y_mm": 6,
+        "z_mm": 21.92
+      },
+      {
+        "name": "M10_HexBolt.SLDPRT",
+        "x_mm": 16,
+        "y_mm": 38.4,
+        "z_mm": 13.86
+      },
+      {
+        "name": "ISO7090_Washer_M10.SLDPRT",
+        "x_mm": 20,
+        "y_mm": 2,
+        "z_mm": 20
+      },
+      {
+        "name": "ISO4032_Nut_M10.SLDPRT",
+        "x_mm": 16,
+        "y_mm": 8.4,
+        "z_mm": 13.86
+      }
+    ],
+    "threads": {},
+    "dialogs_seen": []
+  },
+  "diff": {
+    "output_path": "D:\\swd-mcp\\assets\\showcase\\verify_diff.png",
+    "image_size_px": [
+      1280,
+      720
+    ],
+    "threshold": 12,
+    "changed_pixel_count": 28349,
+    "total_pixel_count": 921600,
+    "changed_fraction": 0.030761,
+    "changed_bbox_px": [
+      306,
+      145,
+      561,
+      383
+    ],
+    "max_channel_diff": 125,
+    "mean_changed_diff": 64.586,
+    "resized_to_match": false
+  },
+  "overhang": {
+    "output_path": "D:\\swd-mcp\\assets\\showcase\\verify_heatmap_overhang.png",
+    "mode": "overhang",
+    "views": [
+      "iso",
+      "front",
+      "bottom",
+      "left"
+    ],
+    "mesh_stats": {
+      "vertices": 2226,
+      "faces": 4464,
+      "watertight": true,
+      "bbox_mm": [
+        127.0,
+        69.5,
+        38.0
+      ]
+    },
+    "legend": [
+      {
+        "label": "Safe <= 32 deg",
+        "color": [
+          46,
+          204,
+          113
+        ]
+      },
+      {
+        "label": "Caution <= 45 deg",
+        "color": [
+          241,
+          196,
+          15
+        ]
+      },
+      {
+        "label": "Steep > 45 deg",
+        "color": [
+          231,
+          76,
+          60
+        ]
+      }
+    ],
+    "summary": "steep 16.4% | max 90 deg",
+    "analysis": {
+      "face_count": 4464,
+      "total_area_mm2": 27423.482,
+      "build_dir": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "max_overhang_deg": 45.0,
+      "caution_overhang_deg": 31.5,
+      "max_detected_overhang_deg": 90.0,
+      "safe_face_count": 3617,
+      "caution_face_count": 173,
+      "steep_face_count": 674,
+      "safe_area_mm2": 22529.1368,
+      "caution_area_mm2": 397.8068,
+      "steep_area_mm2": 4496.5384,
+      "steep_area_fraction": 0.163967,
+      "unsupported_steep_face_count": 658,
+      "unsupported_steep_area_mm2": 3461.9403,
+      "unsupported_steep_area_fraction": 0.12624
+    }
+  },
+  "wall_thickness": {
+    "output_path": "D:\\swd-mcp\\assets\\showcase\\verify_heatmap_wall.png",
+    "mode": "wall_thickness",
+    "views": [
+      "iso",
+      "front",
+      "top",
+      "right"
+    ],
+    "mesh_stats": {
+      "vertices": 2226,
+      "faces": 4464,
+      "watertight": true,
+      "bbox_mm": [
+        127.0,
+        69.5,
+        38.0
+      ]
+    },
+    "legend": [
+      {
+        "label": "OK >= 3.75 mm",
+        "color": [
+          46,
+          204,
+          113
+        ]
+      },
+      {
+        "label": "Borderline >= 2.50 mm",
+        "color": [
+          243,
+          156,
+          18
+        ]
+      },
+      {
+        "label": "Thin < 2.50 mm",
+        "color": [
+          231,
+          76,
+          60
+        ]
+      },
+      {
+        "label": "Unmeasured",
+        "color": [
+          148,
+          163,
+          184
+        ]
+      }
+    ],
+    "summary": "min 2.67 mm | med 12.01 mm | thin 0.0%",
+    "analysis": {
+      "backend": "moller_trumbore_numpy",
+      "min_wall_mm": 2.5,
+      "sample_count": 600,
+      "valid_hit_count": 600,
+      "miss_count": 0,
+      "measured_min_mm": 2.6677,
+      "measured_p5_mm": 4.4703,
+      "measured_median_mm": 12.0064,
+      "measured_max_mm": 127.0,
+      "thin_sample_count": 0,
+      "thin_sample_fraction": 0.0
+    }
+  },
+  "files": [
+    {
+      "name": "dof_wiggle_strip.png",
+      "bytes": 299107
+    },
+    {
+      "name": "hero_cutaway.png",
+      "bytes": 190748
+    },
+    {
+      "name": "hero_cutaway_front.png",
+      "bytes": 137397
+    },
+    {
+      "name": "hero_explode.mp4",
+      "bytes": 366177
+    },
+    {
+      "name": "hero_explode_still.png",
+      "bytes": 281801
+    },
+    {
+      "name": "hero_keyframe.png",
+      "bytes": 204172
+    },
+    {
+      "name": "hero_section.png",
+      "bytes": 219875
+    },
+    {
+      "name": "hero_turntable.mp4",
+      "bytes": 652188
+    },
+    {
+      "name": "macro_bearing.png",
+      "bytes": 188767
+    },
+    {
+      "name": "macro_threads.png",
+      "bytes": 219446
+    },
+    {
+      "name": "verify_contact_sheet.png",
+      "bytes": 296342
+    },
+    {
+      "name": "verify_diff.png",
+      "bytes": 131900
+    },
+    {
+      "name": "verify_heatmap_overhang.png",
+      "bytes": 39407
+    },
+    {
+      "name": "verify_heatmap_wall.png",
+      "bytes": 52279
+    }
+  ]
+}
