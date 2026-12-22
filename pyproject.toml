@@ -31,6 +31,7 @@ cad = [
     "trimesh>=4.0",
     "isofits",
     "build123d",
+    "cadquery-ocp-novtk",
     "quiddity",
 ]
 
