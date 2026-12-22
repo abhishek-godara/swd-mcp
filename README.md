@@ -37,43 +37,44 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 <table width="100%">
   <tr>
     <td width="50%" align="center">
-      <img src="assets/samples/heatmap_overhang.png" alt="Overhang heatmap sample render" width="100%" /><br />
+      <img src="assets/samples/heatmap_overhang.png" alt="Real SolidWorks 2026 Bracket.stl overhang heatmap" width="100%" /><br />
       <strong>Overhang Heatmap</strong><br />
-      <sub><code>render_dfam_heatmap(..., mode="overhang")</code></sub>
+      <sub>Real <code>Bracket.stl</code> (<code>steep=27.4%</code>, <code>max=90°</code>, <code>unsupported=5.75%</code>)</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/samples/heatmap_wall_thickness.png" alt="Wall thickness heatmap sample render" width="100%" /><br />
+      <img src="assets/samples/heatmap_wall_thickness.png" alt="Real SolidWorks 2026 Bracket.stl wall-thickness heatmap" width="100%" /><br />
       <strong>Wall-Thickness Heatmap</strong><br />
-      <sub><code>render_dfam_heatmap(..., mode="wall_thickness")</code></sub>
+      <sub>Real <code>Bracket.stl</code> (<code>min=1.60 mm</code> red pockets vs <code>med=8.00 mm</code>)</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/samples/visual_diff_sample.png" alt="Visual diff overlay sample render" width="100%" /><br />
+      <img src="assets/samples/visual_diff_sample.png" alt="Real SolidWorks 2026 before/after visual diff" width="100%" /><br />
       <strong>Before/After Visual Diff</strong><br />
-      <sub><code>compare_visual_diff(...)</code> highlighting shifted features</sub>
+      <sub><code>Distance1</code> <code>0 → 14 mm</code> (<code>14,654 px</code> / <code>2.29%</code>, shaft-only bbox)</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/samples/som_grid_sample.png" alt="Set-of-Mark overlay with pixel coordinate grid sample render" width="100%" /><br />
+      <img src="assets/samples/som_grid_sample.png" alt="Real SolidWorks 2026 Set-of-Mark and coordinate grid capture" width="100%" /><br />
       <strong>Set-of-Mark + Coordinate Grid</strong><br />
-      <sub><code>annotate_som_overlay(...)</code> with numbered <code>som_id</code> targets</sub>
+      <sub>Live SW 2026 <code>BracketAssembly</code> (<code>dpi=96</code>, <code>8</code> <code>som_id</code> targets)</sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <sub><strong>Sample honesty note:</strong> The four images above are deterministic sample renders produced offline by <code>swd_mcp.perception</code> via <a href="./scripts/generate_readme_assets.py"><code>scripts/generate_readme_assets.py</code></a> on synthetic CAD-like geometry and wireframe UI panels — not edited mockups.</sub>
+  <sub><strong>Live capture note:</strong> All four images above were generated directly from a live <strong>SolidWorks 2026 (<code>34.0.0</code>)</strong> session driving <code>Bracket.SLDPRT</code> (<code>80×50×46 mm</code>, <code>Ø20</code> bore, 4×<code>Ø6.6</code> holes, 2×<code>1.6 mm</code> pockets) and <code>Shaft.SLDPRT</code> (<code>Ø19.5×46</code> journal, <code>Ø24×6</code> shoulder) inside <code>BracketAssembly.SLDASM</code> — zero synthetic mockups. Slate-gray triangles in the wall-thickness view reflect STL fan faces left unmeasured at default <code>max_samples=600</code> (out of <code>918</code> triangles).</sub>
 </p>
 
-### Live SolidWorks 2026 (`34.0.0`) Re-Verification Snapshot
+### Live SolidWorks 2026 (`34.0.0`) Verification Snapshot
 
 | Check | Live Result (Release `.NET 8` Sidecar, Windows 11 x64, EN) |
 | --- | --- |
-| BOM-free `.meta.json` + `annotate_som_overlay` | **PASS** — strict UTF-8 JSON (`has_bom=false`), `annotated_count=25`, `skipped_count=0` |
-| `gui_capture_window` (`BitBlt` fallback) | **PASS** — `1568×1032` non-black capture (`mean_rgb=211.68`, `pct_exact_black=0.112%`), `dpi_awareness=per_monitor_v2` |
-| Planar normals & hole sense (`60×40×20` block, `Ø16` thru) | **PASS** — `6/6` planar normals outward; hole `is_likely_hole=true`, `height_mm=20.2037` (`0.20 mm` `face.GetBox()` slack) |
-| Pin bore/height classification (`Ø15.5×30` pin) | **PASS** — `is_likely_hole=false`, `height_mm=30.0`, top/bottom normals outward |
-| Spurious `#32770` template dialog filter | **PASS** — `spurious_count=0` across parts and fresh assembly |
+| `BracketAssembly` mates & health | **PASS** — `Concentric1` + `Distance1`, **`GetWhatsWrong=0`** |
+| Pairwise clearance (`ClosestDistance`) | **PASS** — `0.0 mm` flush seat → **`1.0 mm`** (`tight`) at `Distance1=14 mm` |
+| Empirical DOF wiggle (`Shaft-1`) | **PASS** — `dof_count=1`, **`free_dofs=['Ry']`**, locked `['X','Y','Z','Rx','Rz']`, restored |
+| `gui_capture_window` (`BitBlt` + SoM) | **PASS** — `1568×1032`, `mean_rgb=203.31`, **`pct_gt_8=99.644%`**, `dpi_awareness=per_monitor_v2` |
+| `render_dfam_heatmap` (`Bracket.stl`) | **PASS** — `min_wall=1.60 mm` (600/600 hits), `med=8.00 mm`, `steep=27.4%` (`918` tris) |
+| BOM-free `.meta.json` & `#32770` filter | **PASS** — strict UTF-8 (`has_bom=false`), `spurious_count=0` |
 
 ---
 
