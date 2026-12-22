@@ -190,6 +190,9 @@ def test_mcp_server_exposes_16_tools_and_runs_end_to_end(tmp_path: Path) -> None
         "compare_side_by_side",
         "render_dfam_heatmap",
         "analyze_mesh_clearance",
+        "record_session_feedback",
+        "get_session_telemetry",
+        "export_feedback_bundle",
     }
 
     # 1. clarify_design_intent

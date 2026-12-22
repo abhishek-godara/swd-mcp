@@ -63,6 +63,12 @@ from sw_cad_ai.solvers import (
     check_cnc_dfm,
     generate_calculation_receipt,
 )
+from sw_cad_ai.telemetry import (
+    export_analysis_bundle as run_export_analysis_bundle,
+    read_session_telemetry as run_read_session_telemetry,
+    record_feedback as run_record_feedback,
+    wrap_tool_with_logging,
+)
 
 
 def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
@@ -91,8 +97,19 @@ def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
 
 
 def create_server() -> MCPServer:
-    """Create and configure the swd-mcp MCPServer with 51 tools and mentor prompt."""
+    """Create and configure the swd-mcp MCPServer with 54 tools and mentor prompt."""
     mcp = MCPServer("swd-mcp")
+    _orig_tool = mcp.tool
+
+    def _logged_tool(*t_args: Any, **t_kwargs: Any) -> Any:
+        decorator = _orig_tool(*t_args, **t_kwargs)
+
+        def _wrap(fn: Any) -> Any:
+            return decorator(wrap_tool_with_logging(fn, tool_name=t_kwargs.get("name")))
+
+        return _wrap
+
+    mcp.tool = _logged_tool  # type: ignore[method-assign]
 
     @mcp.tool()
     def clarify_design_intent(
@@ -1122,6 +1139,64 @@ def create_server() -> MCPServer:
         if cleanup_inputs:
             out["cleanup"] = cleanup_temp_exports([mesh_a_path, mesh_b_path])
         return out
+
+    @mcp.tool()
+    def record_session_feedback(
+        outcome: Literal["success", "partial", "failed"],
+        what_user_saw: str,
+        first_try_success: bool,
+        category: Literal[
+            "unknown",
+            "skill_gap",
+            "tool_bug",
+            "model_reasoning",
+            "missing_knowledge",
+            "visual_perception",
+            "user_correction",
+            "other",
+        ] = "unknown",
+        rating: int | None = None,
+        correction_prompt: str | None = None,
+        model_name: str | None = None,
+        client_name: str | None = None,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Save local end-of-task or user-correction feedback linked to the current dated session log (100% local on PC)."""
+        return run_record_feedback(
+            outcome=outcome,
+            what_user_saw=what_user_saw,
+            first_try_success=first_try_success,
+            category=category,
+            rating=rating,
+            correction_prompt=correction_prompt,
+            model_name=model_name,
+            client_name=client_name,
+            extra=extra,
+        )
+
+    @mcp.tool()
+    def get_session_telemetry(
+        session_id: str | None = None,
+        date: str | None = None,
+        limit: int = 100,
+    ) -> dict[str, Any]:
+        """Read local dated MCP tool-call logs and saved user feedback (filtered by optional session_id or YYYY-MM-DD)."""
+        return run_read_session_telemetry(session_id=session_id, date=date, limit=limit)
+
+    @mcp.tool()
+    def export_feedback_bundle(
+        output_path: str | None = None,
+        session_id: str | None = None,
+        date: str | None = None,
+        limit: int = 500,
+    ) -> dict[str, Any]:
+        """Export a single local JSON bundle combining dated tool logs + feedback for root-cause / Deep-Research analysis."""
+        return run_export_analysis_bundle(
+            output_path=output_path,
+            session_id=session_id,
+            date=date,
+            limit=limit,
+        )
 
     @mcp.prompt(
         name="senior_solidworks_mentor",

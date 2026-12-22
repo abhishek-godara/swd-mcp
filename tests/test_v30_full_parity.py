@@ -40,7 +40,7 @@ def test_mcp_exposes_51_tools_and_v30_doors() -> None:
     mcp = create_server()
     tools = asyncio.run(mcp.list_tools())
     by_name = {t.name: t for t in tools}
-    assert len(by_name) == 51
+    assert len(by_name) == 54
     assert NEW_V30_MCP_TOOLS.issubset(by_name)
 
     # Updated DPI/SoM parameters exposed on existing UIA/GUI tools

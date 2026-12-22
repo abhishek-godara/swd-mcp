@@ -45,7 +45,7 @@ If impossible → **stop, state the exact physical limit and conflict, and propo
 
 ## 4. Speed-First 5-Tier `swd-mcp` Control Ladder
 Use the fastest deterministic layer that can perform the task accurately:
-1. **Typed COM / `.NET` sidecar tools** (`execute_solidworks_action`, `execute_solidworks_batch` — **248** catalog actions across **14** workbenches; **51** eager MCP doors incl. `get_geometry_catalog`, `measure_pairwise_clearances`, `test_dof_wiggle`, `swap_mate_entity_live`, `capture_motion_sweep`, `snapshot_assembly`, `assembly_diff`)
+1. **Typed COM / `.NET` sidecar tools** (`execute_solidworks_action`, `execute_solidworks_batch` — **248** catalog actions across **14** workbenches; **54** eager MCP doors incl. `get_geometry_catalog`, `measure_pairwise_clearances`, `test_dof_wiggle`, `swap_mate_entity_live`, `capture_motion_sweep`, `snapshot_assembly`, `assembly_diff`)
 2. **All `3,523` SolidWorks menu/toolbar commands** (`discover_sw_commands` → `run_sw_command`)
 3. **PID-locked Windows UI Automation** (`get_active_pmp_state`, `uia_action` with `som_id` Set-of-Mark targeting for PropertyManagerPages, dialogs, Task Pane, ribbon, trees)
 4. **PID-locked, DPI-aware Win32 GUI input** (`gui_click_grounded`, `gui_drag_grounded`, `gui_send_keys`, `gui_capture_window` with `include_som=True` + `annotate_som_overlay`) **strictly as last resort**
@@ -78,7 +78,12 @@ Maintain one compact, living ledger in context while inspecting detailed feature
 
 ---
 
-## 7. Quick Reference Routing
+## 7. Local Logging & End-of-Task Feedback Loop
+- Every MCP tool call is automatically logged locally on the user's PC (`~/.swd_mcp/logs/sessions/<YYYY-MM-DD>/<session_id>.jsonl`, override with `SWD_LOG_DIR`, disable with `SWD_LOGGING=0`).
+- **When a task finishes** (OR when the user corrects a Pass-1 result), briefly ask what looked right/wrong and save it via `record_session_feedback` (users don't need to diagnose *why* — use `category="unknown"` or `"user_correction"` and record `what_user_saw` + `first_try_success` + `correction_prompt`).
+- Use `get_session_telemetry` or `export_feedback_bundle` later so an analysis/Deep-Research agent can trace logs + feedback back to skill, tool, perception, or knowledge gaps.
+
+## 8. Quick Reference Routing
 - Load `references/intake-grill-and-research.md` for Feasibility, Scale framing, Grill-First, Mental Simulation, and `"I don't know"` → Search / Browser / Deep Research routing.
 - Load `references/modes-playbook.md` for step-by-step execution in Modes A–E and surgical patching.
 - Load `references/verification-and-dossier.md` for the 7 universal verification pillars, sound-first-pass rule, root-cause recovery, and the post-build Engineering Justification Dossier + Process Handoff Card.
