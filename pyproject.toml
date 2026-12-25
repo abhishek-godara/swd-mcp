@@ -14,12 +14,6 @@ authors = [
     { name = "Abhishek Godara" },
 ]
 keywords = ["solidworks", "mcp", "mcp-server", "model-context-protocol", "cad", "automation", "oauth2"]
-
-[project.urls]
-Homepage = "https://swd-mcp.abhishek-godara.workers.dev"
-Repository = "https://github.com/abhishek-godara/swd-mcp"
-Issues = "https://github.com/abhishek-godara/swd-mcp/issues"
-Documentation = "https://swd-mcp.abhishek-godara.workers.dev/#/install"
 dependencies = [
     "pydantic>=2.7",
     "pint>=0.24",
@@ -29,6 +23,12 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.13",
 ]
+
+[project.urls]
+Homepage = "https://swd-mcp.abhishek-godara.workers.dev"
+Repository = "https://github.com/abhishek-godara/swd-mcp"
+Issues = "https://github.com/abhishek-godara/swd-mcp/issues"
+Documentation = "https://swd-mcp.abhishek-godara.workers.dev/#/install"
 
 [project.optional-dependencies]
 dev = [
