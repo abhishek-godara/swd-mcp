@@ -187,27 +187,17 @@ async def run_relay_client(
                     print("[swd-mcp connect] Connected live. Ready for ChatGPT / Claude / Gemini tool calls.")
                     delay = 1.0
                     hb_task = asyncio.create_task(_heartbeat_loop(ws))
+                    send_lock = asyncio.Lock()
+                    in_flight: set[asyncio.Task[None]] = set()
 
-                    async for raw_msg in ws:
-                        if not isinstance(raw_msg, str) or raw_msg == "pong":
-                            continue
-                        try:
-                            frame = json.loads(raw_msg)
-                        except json.JSONDecodeError:
-                            continue
-                        if frame.get("type") != "mcp_request":
-                            continue
-                        req_id = frame.get("id")
-                        if not isinstance(req_id, str):
-                            continue
-
+                    async def _handle_request_frame(req_frame: dict[str, Any], rid: str) -> None:
                         try:
                             status, resp_headers, resp_body = await dispatch_asgi_request(
                                 app,
-                                method=str(frame.get("method", "POST")),
-                                path=str(frame.get("path", "/mcp")),
-                                headers=frame.get("headers") if isinstance(frame.get("headers"), dict) else {},
-                                body=str(frame.get("body", "")),
+                                method=str(req_frame.get("method", "POST")),
+                                path=str(req_frame.get("path", "/mcp")),
+                                headers=req_frame.get("headers") if isinstance(req_frame.get("headers"), dict) else {},
+                                body=str(req_frame.get("body", "")),
                                 internal_token=internal_token,
                             )
                         except Exception as exc:
@@ -220,18 +210,40 @@ async def run_relay_client(
                                     "error": {"code": -32603, "message": "Local MCP execution error."},
                                 }
                             )
-
-                        await ws.send(
-                            json.dumps(
-                                {
-                                    "type": "mcp_response",
-                                    "id": req_id,
-                                    "status": status,
-                                    "headers": resp_headers,
-                                    "body": resp_body,
-                                }
-                            )
+                        payload = json.dumps(
+                            {
+                                "type": "mcp_response",
+                                "id": rid,
+                                "status": status,
+                                "headers": resp_headers,
+                                "body": resp_body,
+                            }
                         )
+                        try:
+                            async with send_lock:
+                                await ws.send(payload)
+                        except Exception:
+                            pass
+
+                    try:
+                        async for raw_msg in ws:
+                            if not isinstance(raw_msg, str) or raw_msg == "pong":
+                                continue
+                            try:
+                                frame = json.loads(raw_msg)
+                            except json.JSONDecodeError:
+                                continue
+                            if frame.get("type") != "mcp_request":
+                                continue
+                            req_id = frame.get("id")
+                            if not isinstance(req_id, str):
+                                continue
+                            task = asyncio.create_task(_handle_request_frame(frame, req_id))
+                            in_flight.add(task)
+                            task.add_done_callback(in_flight.discard)
+                    finally:
+                        for task in list(in_flight):
+                            task.cancel()
             except Exception as exc:
                 err_text = str(exc)
                 if "401" in err_text or "Invalid or revoked" in err_text:
