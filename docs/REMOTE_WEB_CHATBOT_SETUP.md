@@ -1,4 +1,19 @@
-# Remote & Web Chatbot Edition (`--remote-safe`)
+# Remote & Web Chatbot Edition (`OAuth 2.0` Relay + `--remote-safe`)
+
+> **Recommended for ChatGPT (Free+), Claude.ai (Free+), and Gemini Web (Pro+):** All three now use **OAuth 2.0** (no static `Authorization: Bearer` header box). Use the built-in zero-port outbound relay at [**`swd-mcp.abhishek-godara.workers.dev/#/install?mode=web`**](https://swd-mcp.abhishek-godara.workers.dev/#/install?mode=web):
+>
+> 1. Sign in → create a revocable PC pairing token (or download `start-swd-mcp-remote.ps1`).
+> 2. Run on Windows (requires `pip install "swd-mcp[remote]"`):
+>    ```powershell
+>    swd-mcp connect --relay https://swd-mcp.abhishek-godara.workers.dev --token <PAIRING_TOKEN> --allowed-dir "D:\CAD\AI_Workspace"
+>    ```
+> 3. Paste **`https://swd-mcp.abhishek-godara.workers.dev/mcp`** into **ChatGPT** (`Plugins → Add → Add custom MCP server → OAuth`), **Claude.ai** (`Plugins → Add → Add custom connector → Continue`), or **Gemini** (`Connectors → + → MCP Server URL` + generated `Client ID`/`Client secret`).
+>
+> All 9 high-risk tools and `--allowed-dir` sandboxing stay enforced **locally in-process on Windows** — zero open router ports, zero `cloudflared`, zero CAD files stored in the cloud.
+
+---
+
+## Self-Hosted Option (`--remote-safe` HTTP + Bearer Token)
 
 `swd-mcp` ships **two separate editions** on GitHub Releases so users pick exactly what they need — **without altering the default local `stdio` workflow**:
 

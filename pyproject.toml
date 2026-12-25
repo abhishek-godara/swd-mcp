@@ -5,14 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "swd-mcp"
 version = "3.3.0"
-description = "Senior Mechanical CAD AI and SolidWorks MCP neuro-symbolic engineering copilot"
+description = "SolidWorks MCP server (.NET 8 + Python, SW 2026 verified): 54 local tools, visual/DOF checks & OAuth 2.0 web relay for ChatGPT, Claude & Gemini."
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 authors = [
-    { name = "Senior Mechanical CAD AI Contributors" },
+    { name = "Abhishek Godara" },
 ]
+keywords = ["solidworks", "mcp", "mcp-server", "model-context-protocol", "cad", "automation", "oauth2"]
+
+[project.urls]
+Homepage = "https://swd-mcp.abhishek-godara.workers.dev"
+Repository = "https://github.com/abhishek-godara/swd-mcp"
+Issues = "https://github.com/abhishek-godara/swd-mcp/issues"
+Documentation = "https://swd-mcp.abhishek-godara.workers.dev/#/install"
 dependencies = [
     "pydantic>=2.7",
     "pint>=0.24",

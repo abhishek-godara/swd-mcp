@@ -3,14 +3,14 @@
 </p>
 
 <p align="center">
-  <a href="https://swd-mcp.ai.studio"><img src="https://img.shields.io/badge/website-swd--mcp.ai.studio-e11d48.svg?style=flat-square" alt="Interactive Website" /></a>
+  <a href="https://swd-mcp.abhishek-godara.workers.dev"><img src="https://img.shields.io/badge/website-swd--mcp.workers.dev-e11d48.svg?style=flat-square" alt="Live Website and OAuth Relay" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20NC%201.0-0ea5e9.svg?style=flat-square" alt="PolyForm Noncommercial 1.0.0" /></a>
   <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Offline%20Green-22c55e.svg?style=flat-square" alt="Offline CI and .NET 8 Build" /></a>
   <a href="#verified-vs-unverified"><img src="https://img.shields.io/badge/SW%202026-Verified%20Live-16a34a.svg?style=flat-square" alt="SolidWorks 2026 Verified Live" /></a>
-  <a href="./SECURITY.md"><img src="https://img.shields.io/badge/mode-stdio%20%7C%20remote--safe-f59e0b.svg?style=flat-square" alt="Local stdio default or opt-in remote-safe HTTP" /></a>
+  <a href="./docs/REMOTE_WEB_CHATBOT_SETUP.md"><img src="https://img.shields.io/badge/mode-stdio%20%7C%20OAuth%202.0%20relay-f59e0b.svg?style=flat-square" alt="Local stdio default or OAuth 2.0 web relay" /></a>
 </p>
 
-**`swd-mcp` (`v3.3`)** is a source-available (**PolyForm Noncommercial 1.0.0** — free for individuals, students, hobbyists, and non-commercial research) SolidWorks MCP server pairing an **early-bound `.NET 8` STA sidecar** (referencing all **11** installed SolidWorks interop DLLs) with **closed-loop visual, geometric, and DOF verification** and hard session safety rails. Explore the interactive 3D demo, 8-client config generator, and Prompt Gallery at [**`swd-mcp.ai.studio`**](https://swd-mcp.ai.studio).
+**`swd-mcp` (`v3.3`)** is a source-available (**PolyForm Noncommercial 1.0.0** — free for individuals, students, hobbyists, and non-commercial research) SolidWorks MCP server pairing an **early-bound `.NET 8` STA sidecar** (referencing all **11** installed SolidWorks interop DLLs) with **closed-loop visual, geometric, and DOF verification**, hard session safety rails, and an **OAuth 2.0 + PKCE outbound relay** for **ChatGPT (Free+), Claude.ai (Free+), and Gemini Web (Pro+)**. Set up locally or connect web chatbots at [**`swd-mcp.abhishek-godara.workers.dev`**](https://swd-mcp.abhishek-godara.workers.dev).
 
 > **Engineering Notice:** Solver outputs, heatmaps, and calculation receipts are **decision support only** — critical, load-bearing, or safety-relevant designs require review by a qualified/licensed engineer.
 
@@ -102,7 +102,7 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 | Edition | Best For | Release Artifact / Command |
 | --- | --- | --- |
 | **Local Desktop (`stdio` / `.mcpb`)** | Antigravity, Claude Desktop, Claude Code, Cursor, VS Code, Gemini CLI, Codex *(default — full 54 tools, zero open ports)* | `swd-mcp-v3.3-desktop-win-x64.mcpb` or `install.ps1` |
-| **Remote / Web Chatbot (`--remote-safe`)** | Web ChatGPT, Claude.ai, mobile, or another laptop connecting to your SolidWorks PC *(no `run_sw_python` or raw GUI, token auth, `--allowed-dir` sandbox)* | `swd-mcp-v3.3-remote-web-win-x64.zip` — see [**`docs/REMOTE_WEB_CHATBOT_SETUP.md`**](./docs/REMOTE_WEB_CHATBOT_SETUP.md) |
+| **Remote / Web Chatbot (`OAuth 2.0` relay / `--remote-safe`)** | Web ChatGPT (Free+), Claude.ai (Free+), Gemini Web (Pro+), mobile, or another laptop *(no `run_sw_python` or raw GUI, OAuth 2.0 + PKCE, zero open router ports, `--allowed-dir` sandbox)* | `swd-mcp connect --relay https://swd-mcp.abhishek-godara.workers.dev --token <TOKEN> --allowed-dir <CAD_DIR>` — [**Live Setup**](https://swd-mcp.abhishek-godara.workers.dev/#/install?mode=web) · [**Docs**](./docs/REMOTE_WEB_CHATBOT_SETUP.md) |
 
 Build both release artifacts locally via [`scripts/publish_releases.ps1`](./scripts/publish_releases.ps1).
 
@@ -236,7 +236,7 @@ Every project below has real strengths and serves slightly different needs. Data
 
 ## Contributing & License
 
-Contributions are welcome — see [**`CONTRIBUTING.md`**](./CONTRIBUTING.md), browse [**`good-first-issue`**](https://github.com/abhishek-godara/swd-mcp/labels/good-first-issue) (localized plane-name maps, catalog parity tests, Prompt Gallery entries, SW 2022–2025 verification), and submit environment results with the [**Compatibility Report template**](./.github/ISSUE_TEMPLATE/compatibility-report.yml) or bugs via [**Bug Report**](./.github/ISSUE_TEMPLATE/bug-report.yml). Security issues should follow [**`SECURITY.md`**](./SECURITY.md).
+Contributions are welcome — see [**`CONTRIBUTING.md`**](./CONTRIBUTING.md), browse [**`good-first-issue`**](https://github.com/abhishek-godara/swd-mcp/labels/good-first-issue) (localized plane-name maps, catalog parity tests, SW 2022–2025 verification), and submit environment results via the [**in-site Compatibility Report form**](https://swd-mcp.abhishek-godara.workers.dev/#/compatibility) (or [**GitHub template**](./.github/ISSUE_TEMPLATE/compatibility-report.yml)) and bugs via [**Bug Report**](./.github/ISSUE_TEMPLATE/bug-report.yml). Security issues should follow [**`SECURITY.md`**](./SECURITY.md).
 
 Released under the [**PolyForm Noncommercial License 1.0.0**](./LICENSE) — free for individual, student, hobbyist, and non-commercial research use. Commercial use requires separate written permission from the maintainer.
 
