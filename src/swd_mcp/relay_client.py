@@ -60,7 +60,14 @@ async def dispatch_asgi_request(
     for k, v in headers.items():
         lower = k.lower()
         if lower in ("content-type", "accept", "mcp-protocol-version", "mcp-session-id"):
-            raw_headers.append((lower.encode("latin-1"), v.encode("latin-1")))
+            try:
+                raw_headers.append((lower.encode("latin-1"), v.encode("latin-1")))
+            except UnicodeEncodeError:
+                return (
+                    400,
+                    {"content-type": "application/json; charset=utf-8"},
+                    json.dumps({"jsonrpc": "2.0", "error": {"code": -32600, "message": "Invalid non-ASCII HTTP header."}}),
+                )
 
     body_bytes = body.encode("utf-8")
     sent = False
@@ -204,12 +211,13 @@ async def run_relay_client(
                                 internal_token=internal_token,
                             )
                         except Exception as exc:
+                            print(f"[swd-mcp connect] Local MCP error: {type(exc).__name__}: {exc}", file=sys.stderr)
                             status = 500
                             resp_headers = {"content-type": "application/json; charset=utf-8"}
                             resp_body = json.dumps(
                                 {
                                     "jsonrpc": "2.0",
-                                    "error": {"code": -32603, "message": f"Local MCP error: {exc}"},
+                                    "error": {"code": -32603, "message": "Local MCP execution error."},
                                 }
                             )
 
