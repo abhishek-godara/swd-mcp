@@ -21,6 +21,7 @@ import hmac
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 from typing import Any, Callable, Iterable
 
@@ -30,6 +31,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 REMOTE_BLOCKED_TOOLS: frozenset[str] = frozenset(
     {
         "run_sw_python",
+        "run_sw_command",
         "gui_click_grounded",
         "gui_drag_grounded",
         "gui_send_keys",
@@ -38,17 +40,24 @@ REMOTE_BLOCKED_TOOLS: frozenset[str] = frozenset(
         "respond_sw_dialog",
         "export_feedback_bundle",
         "get_session_telemetry",
+        "ingest_knowledge_folder",
     }
 )
 
 REMOTE_BLOCKED_ACTIONS: frozenset[str] = frozenset(
     {
         "run_sw_python",
+        "run_sw_command",
+        "routing_run_command",
+        "launch_solidworks",
+        "addin_load",
+        "addin_unload",
         "gui_click_grounded",
         "gui_drag_grounded",
         "gui_send_keys",
         "gui_capture_window",
         "uia_action",
+        "respond_sw_dialog",
         "create_working_copy",
     }
 )
@@ -79,6 +88,36 @@ _PATH_ARG_NAMES: frozenset[str] = frozenset(
         "cad_path",
         "export_path",
         "save_path",
+        "capture_dir",
+        "knowledge_dir",
+        "image_path",
+        "contact_sheet_path",
+        "component_path",
+        "dll_path",
+        "excel_path",
+        "executable_path",
+        "library_path",
+        "model_path",
+        "profile_path",
+        "report_folder",
+        "save_sldprt_path",
+        "sheet_format_path",
+        "standard_file",
+        "dir",
+        "filename",
+        "file",
+    }
+)
+
+_FILENAME_FRAGMENT_KEYS: frozenset[str] = frozenset({"suffix", "prefix"})
+_WIN_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+_DB_DEFAULT_TOOLS: frozenset[str] = frozenset(
+    {
+        "consult_design_guide",
+        "finalize_design_plan",
+        "plan_assembly_blueprint",
+        "consult_engineering_brain",
+        "cache_engineering_knowledge",
     }
 )
 
@@ -91,14 +130,35 @@ def generate_remote_token() -> str:
 def is_path_within_allowed_dir(candidate: str | Path, allowed_dir: Path) -> bool:
     """Return True only when ``candidate`` resolves inside ``allowed_dir``."""
     raw = str(candidate).strip()
-    if not raw or raw == ":memory:":
-        return raw == ":memory:"
+    if not raw or "\x00" in raw:
+        return False
+    if raw == ":memory:":
+        return True
+    # Block UNC / extended device paths (SMB NTLM relay / namespace escape)
+    if raw.startswith("\\\\") or raw.startswith("//"):
+        return False
+    if re.match(r"^[A-Za-z]:(?![\\/])", raw):
+        return False
     root = allowed_dir.expanduser().resolve()
     try:
-        target = Path(raw).expanduser().resolve()
+        p = Path(raw).expanduser()
+        target = p.resolve() if p.is_absolute() else (root / p).resolve()
     except OSError:
         return False
     return target == root or root in target.parents
+
+
+def _looks_like_path_or_traversal(value: str) -> bool:
+    if "\x00" in value:
+        return True
+    s = value.strip()
+    if s.startswith("\\\\") or s.startswith("//") or _WIN_ABS_RE.match(s):
+        return True
+    if re.match(r"^/(?!/)", s) and "/" in s[1:]:
+        return True
+    if re.search(r"(^|[\\/])\.\.([\\/]|$)", s):
+        return True
+    return False
 
 
 def _collect_path_violations(obj: Any, allowed_dir: Path, prefix: str = "") -> list[str]:
@@ -106,20 +166,34 @@ def _collect_path_violations(obj: Any, allowed_dir: Path, prefix: str = "") -> l
     if isinstance(obj, dict):
         for k, v in obj.items():
             key = str(k)
+            key_lower = key.lower()
             full_key = f"{prefix}.{key}" if prefix else key
-            if key in _PATH_ARG_NAMES and isinstance(v, str) and v.strip():
+            if key_lower in _FILENAME_FRAGMENT_KEYS and isinstance(v, str) and v.strip():
+                if any(ch in v for ch in ("/", "\\", ":", "\x00")) or ".." in v:
+                    violations.append(f"{full_key}='{v}'")
+            elif (
+                key_lower in _PATH_ARG_NAMES
+                or key_lower.endswith(("_path", "_dir", "_folder", "_file"))
+            ) and isinstance(v, str) and v.strip():
                 if not is_path_within_allowed_dir(v, allowed_dir):
                     violations.append(f"{full_key}='{v}'")
-            elif key in ("paths", "image_paths") and isinstance(v, list):
+            elif key_lower in ("paths", "image_paths") and isinstance(v, list):
                 for idx, item in enumerate(v):
                     if isinstance(item, str) and item.strip():
                         if not is_path_within_allowed_dir(item, allowed_dir):
                             violations.append(f"{full_key}[{idx}]='{item}'")
+            elif isinstance(v, str) and v.strip() and _looks_like_path_or_traversal(v):
+                if key_lower not in ("source_url",) and not is_path_within_allowed_dir(v, allowed_dir):
+                    violations.append(f"{full_key}='{v}'")
             else:
                 violations.extend(_collect_path_violations(v, allowed_dir, full_key))
     elif isinstance(obj, list):
         for idx, item in enumerate(obj):
-            violations.extend(_collect_path_violations(item, allowed_dir, f"{prefix}[{idx}]"))
+            if isinstance(item, str) and item.strip() and _looks_like_path_or_traversal(item):
+                if not is_path_within_allowed_dir(item, allowed_dir):
+                    violations.append(f"{prefix}[{idx}]='{item}'")
+            else:
+                violations.extend(_collect_path_violations(item, allowed_dir, f"{prefix}[{idx}]"))
     return violations
 
 
@@ -138,6 +212,8 @@ def validate_remote_tool_call(
         act = str(args.get("action", "")).strip().lower()
         if act in REMOTE_BLOCKED_ACTIONS:
             return f"Action '{act}' is disabled in --remote-safe mode."
+        if bool(args.get("allow_spawn", False)):
+            return "Launching new SolidWorks processes (allow_spawn=True) is disabled in --remote-safe mode."
     elif tool_name == "execute_solidworks_batch":
         actions = args.get("actions") or []
         if isinstance(actions, list):
@@ -146,6 +222,15 @@ def validate_remote_tool_call(
                     act = str(step.get("action", "")).strip().lower()
                     if act in REMOTE_BLOCKED_ACTIONS:
                         return f"Batch step {idx} action '{act}' is disabled in --remote-safe mode."
+
+    # Guard default DB paths: force callers in remote-safe mode to stay inside allowed_dir or :memory:
+    if tool_name in _DB_DEFAULT_TOOLS:
+        db_val = args.get("db_path")
+        if db_val is None or (isinstance(db_val, str) and not db_val.strip()):
+            return (
+                f"Tool '{tool_name}' requires an explicit db_path inside --allowed-dir "
+                f"({allowed_dir.resolve()}) or ':memory:' in --remote-safe mode."
+            )
 
     violations = _collect_path_violations(args, allowed_dir)
     if violations:
@@ -172,16 +257,35 @@ def create_remote_safe_server(allowed_dir: str | Path) -> MCPServer:
         except Exception:
             pass
 
-    # Wrap tool execution to enforce REMOTE_BLOCKED_ACTIONS & --allowed-dir path sandbox
-    orig_call_tool = mcp._handle_call_tool
+    # MCPServer.__init__ binds on_call_tool=self._handle_call_tool, which dispatches to
+    # self.call_tool(...) (and self._tool_manager.call_tool(...)). Guard BOTH layers AND
+    # reject unexpected tool calls so validation ALWAYS runs on Streamable HTTP & ASGI.
+    orig_call_tool = mcp.call_tool
 
-    async def _guarded_call_tool(name: str, arguments: dict[str, Any] | None) -> Any:
+    async def _guarded_call_tool(
+        name: str,
+        arguments: dict[str, Any],
+        context: Any = None,
+    ) -> Any:
         err = validate_remote_tool_call(name, arguments, allowed_dir=root)
         if err is not None:
             raise PermissionError(err)
-        return await orig_call_tool(name, arguments)
+        return await orig_call_tool(name, arguments, context)
 
-    mcp._handle_call_tool = _guarded_call_tool  # type: ignore[method-assign]
+    mcp.call_tool = _guarded_call_tool  # type: ignore[method-assign]
+
+    tm = getattr(mcp, "_tool_manager", None)
+    if tm is not None and hasattr(tm, "call_tool"):
+        orig_tm_call_tool = tm.call_tool
+
+        async def _guarded_tm_call_tool(name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+            err = validate_remote_tool_call(name, arguments, allowed_dir=root)
+            if err is not None:
+                raise PermissionError(err)
+            return await orig_tm_call_tool(name, arguments, *args, **kwargs)
+
+        tm.call_tool = _guarded_tm_call_tool  # type: ignore[method-assign]
+
     return mcp
 
 
