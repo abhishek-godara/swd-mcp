@@ -108,12 +108,16 @@ def create_working_copy_file(
     overwrite: bool = False,
 ) -> Path:
     """Create a non-destructive working copy of a CAD file before risky redesigns."""
-    src = Path(source_path)
+    src = Path(source_path).resolve()
     if not src.exists():
         raise FileNotFoundError(f"Source CAD file not found: {src}")
-    target_dir = Path(dest_dir) if dest_dir else src.parent
+    if any(ch in suffix for ch in ("/", "\\", ":", "\x00")) or ".." in suffix:
+        raise ValueError(f"Invalid working-copy suffix '{suffix}': path separators and '..' are forbidden.")
+    target_dir = (Path(dest_dir) if dest_dir else src.parent).resolve()
     target_dir.mkdir(parents=True, exist_ok=True)
-    dst = target_dir / f"{src.stem}{suffix}{src.suffix}"
+    dst = (target_dir / f"{src.stem}{suffix}{src.suffix}").resolve()
+    if dst.parent != target_dir:
+        raise ValueError(f"Working copy path '{dst}' escapes destination directory '{target_dir}'.")
     if dst.exists() and not overwrite:
         raise FileExistsError(f"Working copy already exists: {dst} (pass overwrite=True to replace)")
     shutil.copy2(src, dst)

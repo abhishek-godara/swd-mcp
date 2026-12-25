@@ -192,11 +192,17 @@ public sealed partial class SolidWorksDriver
                 string src = GetString(p, "source_path") ?? doc.GetPathName() ?? "";
                 if (string.IsNullOrWhiteSpace(src) || !File.Exists(src))
                     throw new InvalidOperationException($"Source file not found: '{src}'.");
-                string destDir = GetString(p, "dest_dir") ?? Path.GetDirectoryName(src) ?? Directory.GetCurrentDirectory();
+                string destDir = Path.GetFullPath(GetString(p, "dest_dir") ?? Path.GetDirectoryName(src) ?? Directory.GetCurrentDirectory());
                 string suffix = GetString(p, "suffix") ?? "_working";
+                if (suffix.Contains("..", StringComparison.Ordinal) ||
+                    suffix.IndexOfAny(new[] { '/', '\\', ':', '\0' }) >= 0)
+                    throw new InvalidOperationException($"Invalid working-copy suffix '{suffix}': path separators and '..' are forbidden.");
                 bool overwrite = GetBool(p, "overwrite", false);
                 Directory.CreateDirectory(destDir);
-                string dst = Path.Combine(destDir, Path.GetFileNameWithoutExtension(src) + suffix + Path.GetExtension(src));
+                string dst = Path.GetFullPath(Path.Combine(destDir, Path.GetFileNameWithoutExtension(src) + suffix + Path.GetExtension(src)));
+                string dstParent = Path.GetDirectoryName(dst) ?? "";
+                if (!string.Equals(dstParent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), destDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"Working copy path '{dst}' escapes destination directory '{destDir}'.");
                 if (File.Exists(dst) && !overwrite)
                     throw new InvalidOperationException($"Working copy already exists: '{dst}'. Pass overwrite=true to replace.");
                 File.Copy(src, dst, overwrite);

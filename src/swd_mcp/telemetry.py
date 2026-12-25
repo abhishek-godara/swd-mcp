@@ -10,6 +10,7 @@ import functools
 import inspect
 import json
 import os
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -167,6 +168,27 @@ def _read_jsonl_files(files: list[Path], limit: int) -> list[dict[str, Any]]:
     return rows[-max(1, limit) :]
 
 
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_SAFE_SESSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+
+
+def _validate_date_str(date: str) -> str:
+    cleaned = date.strip()
+    if not _DATE_RE.match(cleaned):
+        raise ValueError(f"Invalid telemetry date '{date}': expected YYYY-MM-DD.")
+    datetime.strptime(cleaned, "%Y-%m-%d")
+    return cleaned
+
+
+def _is_within_root(candidate: Path, root: Path) -> bool:
+    try:
+        resolved_root = root.resolve()
+        resolved_target = candidate.resolve()
+    except OSError:
+        return False
+    return resolved_target == resolved_root or resolved_root in resolved_target.parents
+
+
 def read_session_telemetry(
     *,
     session_id: str | None = None,
@@ -179,12 +201,35 @@ def read_session_telemetry(
     sess_root = root / "sessions"
     fb_root = root / "feedback"
 
+    if session_id is not None and session_id != "":
+        if not _SAFE_SESSION_RE.match(session_id) or ".." in session_id:
+            raise ValueError(f"Invalid session_id '{session_id}'.")
+
     if date:
-        sess_files = sorted((sess_root / date).glob("*.jsonl")) if (sess_root / date).exists() else []
-        fb_files = [fb_root / f"{date}.jsonl"] if (fb_root / f"{date}.jsonl").exists() else []
+        safe_date = _validate_date_str(date)
+        date_dir = sess_root / safe_date
+        if not _is_within_root(date_dir, sess_root):
+            raise ValueError("Telemetry date directory escapes log root.")
+        sess_files = (
+            [p for p in sorted(date_dir.glob("*.jsonl")) if _is_within_root(p, sess_root)]
+            if date_dir.exists()
+            else []
+        )
+        fb_candidate = fb_root / f"{safe_date}.jsonl"
+        if not _is_within_root(fb_candidate, fb_root):
+            raise ValueError("Feedback file path escapes log root.")
+        fb_files = [fb_candidate] if fb_candidate.exists() else []
     else:
-        sess_files = sorted(sess_root.rglob("*.jsonl")) if sess_root.exists() else []
-        fb_files = sorted(fb_root.glob("*.jsonl")) if fb_root.exists() else []
+        sess_files = (
+            [p for p in sorted(sess_root.rglob("*.jsonl")) if _is_within_root(p, sess_root)]
+            if sess_root.exists()
+            else []
+        )
+        fb_files = (
+            [p for p in sorted(fb_root.glob("*.jsonl")) if _is_within_root(p, fb_root)]
+            if fb_root.exists()
+            else []
+        )
 
     if session_id:
         sess_files = [p for p in sess_files if p.stem == session_id]
