@@ -1,9 +1,12 @@
+<!-- mcp-name: io.github.abhishek-godara/swd-mcp -->
 <p align="center">
-  <img src="assets/swd-mcp-hero-v2.png" alt="swd-mcp — SolidWorks MCP Server · Verified CAD Truth" width="100%" />
+  <img src="https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/assets/swd-mcp-hero-v2.png" alt="swd-mcp — SolidWorks MCP Server · Verified CAD Truth" width="100%" />
 </p>
 
 <p align="center">
   <a href="https://swd-mcp.abhishek-godara.workers.dev"><img src="https://img.shields.io/badge/website-swd--mcp.workers.dev-e11d48.svg?style=flat-square" alt="Live Website and OAuth Relay" /></a>
+  <a href="https://pypi.org/project/swd-mcp/"><img src="https://img.shields.io/pypi/v/swd-mcp?style=flat-square&color=0ea5e9&label=PyPI" alt="PyPI swd-mcp" /></a>
+  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=swd-mcp"><img src="https://img.shields.io/badge/MCP%20Registry-active-16a34a.svg?style=flat-square" alt="Official MCP Registry active" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20NC%201.0-0ea5e9.svg?style=flat-square" alt="PolyForm Noncommercial 1.0.0" /></a>
   <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Offline%20Green-22c55e.svg?style=flat-square" alt="Offline CI and .NET 8 Build" /></a>
   <a href="#verified-vs-unverified"><img src="https://img.shields.io/badge/SW%202026-Verified%20Live-16a34a.svg?style=flat-square" alt="SolidWorks 2026 Verified Live" /></a>
@@ -25,7 +28,7 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 3. **Hard Runtime Guardrails:** Enforces `1` `SLDWORKS.exe`, `<= 2` visible tabs, RAM/hang checks, explicit dialog-button selection, PID-locked DPI-aware Set-of-Mark UIA (`som_id`), `snapshot_assembly`/`assembly_diff` checkpoints, and local secret-redacted JSONL logging.
 
 <p align="center">
-  <img src="assets/swd-mcp-architecture.svg" alt="swd-mcp architecture diagram showing clients, 5-tier control ladder, .NET 8 STA sidecar, 11 interop DLLs, and closed-loop verification" width="100%" />
+  <img src="https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/assets/swd-mcp-architecture.svg" alt="swd-mcp architecture diagram showing clients, 5-tier control ladder, .NET 8 STA sidecar, 11 interop DLLs, and closed-loop verification" width="100%" />
 </p>
 
 ---
@@ -37,24 +40,24 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 <table width="100%">
   <tr>
     <td width="50%" align="center">
-      <img src="assets/samples/heatmap_overhang.png" alt="Real SolidWorks 2026 Bracket.stl overhang heatmap" width="100%" /><br />
+      <img src="https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/assets/samples/heatmap_overhang.png" alt="Real SolidWorks 2026 Bracket.stl overhang heatmap" width="100%" /><br />
       <strong>Overhang Heatmap</strong><br />
       <sub>Real <code>Bracket.stl</code> (<code>steep=27.4%</code>, <code>max=90°</code>, <code>unsupported=5.75%</code>)</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/samples/heatmap_wall_thickness.png" alt="Real SolidWorks 2026 Bracket.stl wall-thickness heatmap" width="100%" /><br />
+      <img src="https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/assets/samples/heatmap_wall_thickness.png" alt="Real SolidWorks 2026 Bracket.stl wall-thickness heatmap" width="100%" /><br />
       <strong>Wall-Thickness Heatmap</strong><br />
       <sub>Real <code>Bracket.stl</code> (<code>min=1.60 mm</code> red pockets vs <code>med=8.00 mm</code>)</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="assets/samples/visual_diff_sample.png" alt="Real SolidWorks 2026 before/after visual diff" width="100%" /><br />
+      <img src="https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/assets/samples/visual_diff_sample.png" alt="Real SolidWorks 2026 before/after visual diff" width="100%" /><br />
       <strong>Before/After Visual Diff</strong><br />
       <sub><code>Distance1</code> <code>0 → 14 mm</code> (<code>14,654 px</code> / <code>2.29%</code>, shaft-only bbox)</sub>
     </td>
     <td width="50%" align="center">
-      <img src="assets/samples/som_grid_sample.png" alt="Real SolidWorks 2026 Set-of-Mark and coordinate grid capture" width="100%" /><br />
+      <img src="https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/assets/samples/som_grid_sample.png" alt="Real SolidWorks 2026 Set-of-Mark and coordinate grid capture" width="100%" /><br />
       <strong>Set-of-Mark + Coordinate Grid</strong><br />
       <sub>Live SW 2026 <code>BracketAssembly</code> (<code>dpi=96</code>, <code>8</code> <code>som_id</code> targets)</sub>
     </td>
@@ -81,7 +84,7 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 ## Safety Rails & Security Model
 
 <p align="center">
-  <img src="assets/swd-mcp-safety-rails.svg" alt="swd-mcp safety rails: 1 SLDWORKS.exe, <=2 visible tabs, RAM/hang/dialog gates, and snapshot/diff/redacted logs" width="100%" />
+  <img src="https://raw.githubusercontent.com/abhishek-godara/swd-mcp/main/assets/swd-mcp-safety-rails.svg" alt="swd-mcp safety rails: 1 SLDWORKS.exe, <=2 visible tabs, RAM/hang/dialog gates, and snapshot/diff/redacted logs" width="100%" />
 </p>
 
 - **1 `SLDWORKS.exe` maximum:** Always binds to your running SolidWorks instance; never spawns zombie background processes and blocks raw `win32com.client.Dispatch` in `run_sw_python`.
@@ -149,6 +152,16 @@ swd-mcp setup --client codex                 # ~/.codex/config.toml ([mcp_server
 swd-mcp setup --client antigravity --install-skill
 ```
 
+### Option D: PyPI (`pip` / `uvx`) & Antigravity Plugin
+
+Install the Python MCP server directly from [**PyPI (`swd-mcp`)**](https://pypi.org/project/swd-mcp/) (also listed on the [**Official MCP Registry**](https://registry.modelcontextprotocol.io/v0.1/servers?search=swd-mcp) as `io.github.abhishek-godara/swd-mcp`), or install the companion `swd-engineering` skill bundle in Google Antigravity:
+
+```powershell
+pip install swd-mcp                          # local stdio server
+pip install "swd-mcp[remote]"                # adds websockets for OAuth 2.0 web relay
+agy plugin install github:abhishek-godara/swd-mcp
+```
+
 <details>
 <summary><strong>Manual developer install & .NET 8 sidecar build</strong></summary>
 
@@ -163,7 +176,7 @@ $env:SW_CAD_AI_BACKEND = "dotnet"
 swd-mcp serve
 ```
 
-Registry & packaging manifests live at [`server.json`](./server.json), [`glama.json`](./glama.json), and [`mcpb/manifest.json`](./mcpb/manifest.json).
+Registry & packaging manifests live at [`server.json`](./server.json), [`glama.json`](./glama.json), [`plugin.json`](./plugin.json), and [`mcpb/manifest.json`](./mcpb/manifest.json).
 
 </details>
 

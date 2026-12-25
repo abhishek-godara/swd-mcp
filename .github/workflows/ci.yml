@@ -46,6 +46,7 @@ jobs:
               pathlib.Path("server.json"),
               pathlib.Path("glama.json"),
               pathlib.Path("mcpb/manifest.json"),
+              pathlib.Path("plugin.json"),
           ]
           for p in json_files:
               data = json.loads(p.read_text(encoding="utf-8"))
