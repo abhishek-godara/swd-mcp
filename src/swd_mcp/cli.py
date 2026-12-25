@@ -1457,6 +1457,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--auth-token", default=None, help="Bearer token for HTTP mode (or set SWD_REMOTE_TOKEN; auto-generated if omitted).")
     p_serve.add_argument("--allowed-host", action="append", default=[], help="Extra allowed Host header for tunnel domain (repeatable).")
     p_serve.add_argument("--allowed-origin", action="append", default=[], help="Allowed browser Origin header (repeatable).")
+
+    p_connect = sub.add_parser(
+        "connect",
+        help="Connect this Windows SolidWorks PC outbound to an swd-mcp OAuth cloud relay (zero open ports).",
+    )
+    p_connect.add_argument("--relay", required=True, help="Relay base URL (e.g. https://swd-mcp.abhishek-godara.workers.dev).")
+    p_connect.add_argument("--token", default=None, help="Revocable PC pairing token (or set SWD_DEVICE_TOKEN).")
+    p_connect.add_argument("--allowed-dir", required=True, help="Dedicated CAD workspace folder allowed for remote tool calls.")
     return parser
 
 
@@ -1536,6 +1544,28 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(_format_selftest_report(report))
         return 0 if report["passed"] else 1
+
+    if ns.command == "connect":
+        import asyncio
+        import os
+
+        token = (ns.token or os.environ.get("SWD_DEVICE_TOKEN", "")).strip()
+        if not token:
+            print("Error: Pass --token <PAIRING_TOKEN> or set SWD_DEVICE_TOKEN.", file=sys.stderr)
+            return 2
+        from swd_mcp.relay_client import run_relay_client
+
+        try:
+            asyncio.run(
+                run_relay_client(
+                    relay_url=ns.relay,
+                    device_token=token,
+                    allowed_dir=ns.allowed_dir,
+                )
+            )
+        except KeyboardInterrupt:
+            print("\n[swd-mcp connect] Disconnected cleanly.")
+        return 0
 
     parser.print_help()
     return 2

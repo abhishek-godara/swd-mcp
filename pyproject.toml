@@ -27,6 +27,9 @@ dependencies = [
 dev = [
     "pytest>=8.0",
 ]
+remote = [
+    "websockets>=13.0",
+]
 cad = [
     "trimesh>=4.0",
     "isofits",
