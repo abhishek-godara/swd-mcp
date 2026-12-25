@@ -181,7 +181,9 @@ public static class Program
                 break;
             }
 
-            await HandleRequestAsync(ctx, driver);
+            // Dispatch concurrently so /health, /dialogs, and /dialogs/respond stay responsive
+            // even while a SolidWorks COM call waits on a modal dialog; COM work still serializes on _staQueue.
+            _ = Task.Run(() => HandleRequestAsync(ctx, driver));
         }
 
         return 0;
