@@ -1,6 +1,7 @@
 """Clean-room DuckDB engineering standards store (ISO 273, DIN 338, alloys)."""
 
 from pathlib import Path
+import threading
 from typing import Literal
 
 import duckdb
@@ -209,13 +210,23 @@ class StandardsStore:
         ]
 
 
+_SHARED_STORE_LOCK = threading.Lock()
+_SHARED_STANDARDS_STORE: StandardsStore | None = None
+
+
+def get_shared_standards_store() -> StandardsStore:
+    """Return a cached thread-safe read-only in-memory StandardsStore singleton."""
+    global _SHARED_STANDARDS_STORE
+    if _SHARED_STANDARDS_STORE is None:
+        with _SHARED_STORE_LOCK:
+            if _SHARED_STANDARDS_STORE is None:
+                _SHARED_STANDARDS_STORE = StandardsStore()
+    return _SHARED_STANDARDS_STORE
+
+
 def query_iso273_clearance(
     nominal_diameter_mm: float,
     series: Literal["fine", "medium", "coarse"] = "medium",
 ) -> float | None:
     """Convenience function querying ISO 273 metric clearance hole diameter in mm."""
-    store = StandardsStore()
-    try:
-        return store.get_iso273_clearance(nominal_diameter_mm, series=series)
-    finally:
-        store.close()
+    return get_shared_standards_store().get_iso273_clearance(nominal_diameter_mm, series=series)

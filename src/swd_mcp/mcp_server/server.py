@@ -58,11 +58,11 @@ from swd_mcp.perception import (
 from swd_mcp.solvers import (
     CncDfmInput,
     CoatingSpec,
-    StandardsStore,
     analyze_iso286_fit,
     check_cnc_dfm,
     generate_calculation_receipt,
 )
+from swd_mcp.solvers.standards import get_shared_standards_store
 from swd_mcp.telemetry import (
     export_analysis_bundle as run_export_analysis_bundle,
     read_session_telemetry as run_read_session_telemetry,
@@ -170,18 +170,15 @@ def create_server() -> MCPServer:
         )
 
         standards_lookup: dict[str, Any] = {}
-        store = StandardsStore()
-        try:
-            if fastener_nominal_mm is not None:
-                standards_lookup["iso273_medium_clearance_mm"] = (
-                    store.get_iso273_clearance(fastener_nominal_mm, "medium")
-                )
-            if hole_diameter_mm is not None:
-                standards_lookup["snapped_din338_drill_mm"] = store.snap_din338_drill(
-                    hole_diameter_mm
-                )
-        finally:
-            store.close()
+        store = get_shared_standards_store()
+        if fastener_nominal_mm is not None:
+            standards_lookup["iso273_medium_clearance_mm"] = (
+                store.get_iso273_clearance(fastener_nominal_mm, "medium")
+            )
+        if hole_diameter_mm is not None:
+            standards_lookup["snapped_din338_drill_mm"] = store.snap_din338_drill(
+                hole_diameter_mm
+            )
 
         passed = (not fit_result.coating_fit_trap_detected) and dfm_result.passed
         outputs = {
