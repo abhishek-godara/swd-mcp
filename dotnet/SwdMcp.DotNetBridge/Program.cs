@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace SwdMcp.DotNetBridge;
 
@@ -12,18 +14,93 @@ public static class Program
         WriteIndented = false,
     };
 
-    private static readonly string[] BlockedPatterns =
+    private static string _authToken = string.Empty;
+
+    // Defense-in-depth safety rail preventing accidental duplicate SLDWORKS launches or kills.
+    // Note: run_sw_python is local-only and completely disabled in --remote-safe mode.
+    private static readonly Regex[] BlockedRegexes =
     {
-        "Dispatch(\"SldWorks",
-        "Dispatch('SldWorks",
-        "DispatchEx(",
-        "taskkill",
-        "Stop-Process",
+        new(@"Dispatch\s*\(\s*['""]SldWorks", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+        new(@"DispatchEx\s*\(", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+        new(@"\btaskkill\b", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+        new(@"\bStop-Process\b", RegexOptions.IgnoreCase | RegexOptions.Compiled),
+        new(@"\.Kill\s*\(", RegexOptions.IgnoreCase | RegexOptions.Compiled),
     };
+
+    private static readonly HashSet<string> AllowedLoopbackHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "127.0.0.1",
+        "localhost",
+        "[::1]",
+        "::1",
+    };
+
+    private static string LoadOrCreateAuthToken()
+    {
+        string? envToken = Environment.GetEnvironmentVariable("SW_BRIDGE_AUTH_TOKEN")?.Trim();
+        if (!string.IsNullOrEmpty(envToken) && envToken.Length >= 16)
+        {
+            return envToken;
+        }
+        byte[] raw = RandomNumberGenerator.GetBytes(32);
+        string generated = Convert.ToBase64String(raw).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        try
+        {
+            string dir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".swd_mcp");
+            Directory.CreateDirectory(dir);
+            string tokenPath = Path.Combine(dir, "sidecar.token");
+            File.WriteAllText(tokenPath, generated, new UTF8Encoding(false));
+        }
+        catch
+        {
+            // Token stays in memory if profile dir is read-only.
+        }
+        return generated;
+    }
+
+    private static bool IsLoopbackHost(string? hostHeader)
+    {
+        if (string.IsNullOrWhiteSpace(hostHeader)) return false;
+        string trimmed = hostHeader.Trim();
+        if (trimmed.StartsWith('['))
+        {
+            int end = trimmed.IndexOf(']');
+            return end > 0 && AllowedLoopbackHosts.Contains(trimmed[..(end + 1)]);
+        }
+        int colon = trimmed.IndexOf(':');
+        string hostOnly = colon >= 0 ? trimmed[..colon] : trimmed;
+        return AllowedLoopbackHosts.Contains(hostOnly);
+    }
+
+    private static bool IsAuthorizedBearer(string? authHeader)
+    {
+        if (string.IsNullOrWhiteSpace(authHeader) || string.IsNullOrEmpty(_authToken)) return false;
+        string trimmed = authHeader.Trim();
+        if (!trimmed.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return false;
+        string provided = trimmed[7..].Trim();
+        byte[] a = SHA256.HashData(Encoding.UTF8.GetBytes(provided));
+        byte[] b = SHA256.HashData(Encoding.UTF8.GetBytes(_authToken));
+        return CryptographicOperations.FixedTimeEquals(a, b);
+    }
+
+    private static async Task WriteJsonStatusAsync(HttpListenerContext ctx, int statusCode, string status, string message)
+    {
+        ctx.Response.StatusCode = statusCode;
+        byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { status, message }, JsonOpts));
+        ctx.Response.ContentType = "application/json; charset=utf-8";
+        ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        ctx.Response.Headers["Cache-Control"] = "no-store";
+        ctx.Response.ContentLength64 = bytes.Length;
+        await ctx.Response.OutputStream.WriteAsync(bytes);
+    }
 
     public static async Task<int> Main(string[] args)
     {
         SolidWorksDriver.EnsurePerMonitorDpiAware();
+
+        _authToken = LoadOrCreateAuthToken();
 
         string prefix = args.Length > 0 && !string.IsNullOrWhiteSpace(args[0])
             ? args[0]
@@ -34,7 +111,7 @@ public static class Program
         listener.Prefixes.Add(prefix);
         listener.Start();
 
-        Console.WriteLine($"SwdMcp.DotNetBridge listening on {prefix}");
+        Console.WriteLine($"SwdMcp.DotNetBridge listening on {prefix} (Bearer auth + loopback/Origin guards enabled)");
         using var cts = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
@@ -43,47 +120,50 @@ public static class Program
             listener.Stop();
         };
 
-        string queueDir = Environment.GetEnvironmentVariable("SW_BRIDGE_QUEUE_DIR")
-            ?? Path.Combine(Directory.GetCurrentDirectory(), "bridge_queue");
-        try
+        // Legacy file-queue polling is disabled by default; opt in explicitly via SW_BRIDGE_ENABLE_FILE_QUEUE=1.
+        bool enableFileQueue = string.Equals(
+            Environment.GetEnvironmentVariable("SW_BRIDGE_ENABLE_FILE_QUEUE")?.Trim(),
+            "1",
+            StringComparison.Ordinal);
+        if (enableFileQueue)
         {
+            string queueDir = Environment.GetEnvironmentVariable("SW_BRIDGE_QUEUE_DIR")
+                ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    ".swd_mcp",
+                    "bridge_queue");
             Directory.CreateDirectory(queueDir);
-        }
-        catch
-        {
-            queueDir = Path.Combine(Path.GetTempPath(), "swd_bridge_queue");
-            Directory.CreateDirectory(queueDir);
-        }
-        _ = Task.Run(async () =>
-        {
-            while (!cts.IsCancellationRequested)
+            _ = Task.Run(async () =>
             {
-                try
+                while (!cts.IsCancellationRequested)
                 {
-                    foreach (var reqFile in Directory.GetFiles(queueDir, "*.req.json"))
+                    try
                     {
-                        string respFile = reqFile.Replace(".req.json", ".resp.json");
-                        string tmpFile = respFile + ".tmp";
-                        try
+                        foreach (var reqFile in Directory.GetFiles(queueDir, "*.req.json"))
                         {
-                            string body = await File.ReadAllTextAsync(reqFile, Encoding.UTF8);
-                            File.Delete(reqFile);
-                            using var doc = JsonDocument.Parse(body);
-                            var res = await RunPythonOnDesktopAsync(doc.RootElement);
-                            await File.WriteAllTextAsync(tmpFile, JsonSerializer.Serialize(res, JsonOpts), Encoding.UTF8);
-                            File.Move(tmpFile, respFile, true);
-                        }
-                        catch (Exception ex)
-                        {
-                            try { File.Delete(reqFile); } catch { }
-                            await File.WriteAllTextAsync(respFile, JsonSerializer.Serialize(new { status = "error", message = ex.Message }, JsonOpts), Encoding.UTF8);
+                            string respFile = reqFile.Replace(".req.json", ".resp.json");
+                            string tmpFile = respFile + ".tmp";
+                            try
+                            {
+                                string body = await File.ReadAllTextAsync(reqFile, Encoding.UTF8);
+                                File.Delete(reqFile);
+                                using var doc = JsonDocument.Parse(body);
+                                var res = await RunPythonOnDesktopAsync(doc.RootElement);
+                                await File.WriteAllTextAsync(tmpFile, JsonSerializer.Serialize(res, JsonOpts), Encoding.UTF8);
+                                File.Move(tmpFile, respFile, true);
+                            }
+                            catch (Exception ex)
+                            {
+                                try { File.Delete(reqFile); } catch { }
+                                await File.WriteAllTextAsync(respFile, JsonSerializer.Serialize(new { status = "error", message = ex.Message }, JsonOpts), Encoding.UTF8);
+                            }
                         }
                     }
+                    catch { }
+                    await Task.Delay(150);
                 }
-                catch { }
-                await Task.Delay(150);
-            }
-        });
+            });
+        }
 
         while (!cts.IsCancellationRequested)
         {
@@ -146,10 +226,11 @@ public static class Program
 
         try
         {
-            foreach (var bad in BlockedPatterns)
+            foreach (var rx in BlockedRegexes)
             {
-                if (contentToScan.Contains(bad, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException($"Blocked unsafe pattern '{bad}' in Python script. Always use GetActiveObject('SldWorks.Application').");
+                var m = rx.Match(contentToScan);
+                if (m.Success)
+                    throw new InvalidOperationException($"Blocked unsafe pattern '{m.Value}' in Python script. Always use GetActiveObject('SldWorks.Application').");
             }
 
             int swBefore = Process.GetProcessesByName("SLDWORKS").Length;
@@ -217,6 +298,35 @@ public static class Program
 
         try
         {
+            // 1. Block DNS rebinding (loopback Host header only)
+            if (!IsLoopbackHost(ctx.Request.UserHostName))
+            {
+                await WriteJsonStatusAsync(ctx, 403, "blocked", "Forbidden Host header (loopback only).");
+                return;
+            }
+            // 2. Reject browser-originated cross-site requests (CSRF / drive-by localhost RCE)
+            if (!string.IsNullOrEmpty(ctx.Request.Headers["Origin"]))
+            {
+                await WriteJsonStatusAsync(ctx, 403, "blocked", "Browser Origin requests to local sidecar are forbidden.");
+                return;
+            }
+            // 3. Require constant-time per-user Bearer token on every endpoint
+            if (!IsAuthorizedBearer(ctx.Request.Headers["Authorization"]))
+            {
+                await WriteJsonStatusAsync(ctx, 401, "unauthorized", "Missing or invalid SW_BRIDGE_AUTH_TOKEN Bearer header.");
+                return;
+            }
+            // 4. Require JSON Content-Type on POST requests
+            if (ctx.Request.HttpMethod == "POST")
+            {
+                string ct = ctx.Request.ContentType ?? "";
+                if (!ct.StartsWith("application/json", StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteJsonStatusAsync(ctx, 415, "blocked", "Content-Type must be application/json.");
+                    return;
+                }
+            }
+
             object payload;
             if (ctx.Request.HttpMethod == "GET" && path == "/health")
             {

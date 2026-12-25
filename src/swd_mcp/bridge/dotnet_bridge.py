@@ -4,6 +4,7 @@ from collections.abc import Sequence
 import json
 import os
 from pathlib import Path
+import secrets
 import subprocess
 import time
 from typing import Any, Literal
@@ -52,6 +53,31 @@ def default_dotnet_exe_path() -> Path | None:
     return None
 
 
+def _default_sidecar_token_path() -> Path:
+    return Path.home() / ".swd_mcp" / "sidecar.token"
+
+
+def _load_or_create_sidecar_token() -> str:
+    env_tok = os.environ.get("SW_BRIDGE_AUTH_TOKEN", "").strip()
+    if len(env_tok) >= 16:
+        return env_tok
+    tok_path = _default_sidecar_token_path()
+    try:
+        if tok_path.is_file():
+            existing = tok_path.read_text(encoding="utf-8").strip()
+            if len(existing) >= 16:
+                return existing
+    except OSError:
+        pass
+    fresh = secrets.token_urlsafe(32)
+    try:
+        tok_path.parent.mkdir(parents=True, exist_ok=True)
+        tok_path.write_text(fresh, encoding="utf-8")
+    except OSError:
+        pass
+    return fresh
+
+
 class DotNetSolidWorksBridge:
     """Fail-closed HTTP/JSON client talking to the local SwdMcp.DotNetBridge sidecar."""
 
@@ -59,10 +85,28 @@ class DotNetSolidWorksBridge:
         self,
         base_url: str | None = None,
         timeout_sec: float = 15.0,
+        auth_token: str | None = None,
     ) -> None:
         resolved = (base_url or os.environ.get("SW_CAD_AI_DOTNET_URL") or DEFAULT_DOTNET_BRIDGE_URL).rstrip("/")
         self.base_url = resolved
         self.timeout_sec = float(timeout_sec)
+        self.auth_token = (auth_token or "").strip()
+
+    def _resolve_auth_token(self) -> str:
+        if len(self.auth_token) >= 16:
+            return self.auth_token
+        env_tok = os.environ.get("SW_BRIDGE_AUTH_TOKEN", "").strip()
+        if len(env_tok) >= 16:
+            return env_tok
+        tok_path = _default_sidecar_token_path()
+        try:
+            if tok_path.is_file():
+                existing = tok_path.read_text(encoding="utf-8").strip()
+                if len(existing) >= 16:
+                    return existing
+        except OSError:
+            pass
+        return ""
 
     def _request_json(
         self,
@@ -73,7 +117,12 @@ class DotNetSolidWorksBridge:
     ) -> dict[str, Any]:
         url = f"{self.base_url}{path}"
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        headers = {"Content-Type": "application/json"} if payload is not None else {}
+        headers: dict[str, str] = {}
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+        token = self._resolve_auth_token()
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         eff_timeout = float(timeout_sec) if timeout_sec is not None else self.timeout_sec
         with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
@@ -116,11 +165,16 @@ class DotNetSolidWorksBridge:
             }
         prefix = f"{self.base_url}/"
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        token = self._resolve_auth_token() or _load_or_create_sidecar_token()
+        self.auth_token = token
+        env = os.environ.copy()
+        env["SW_BRIDGE_AUTH_TOKEN"] = token
         try:
             subprocess.Popen(
                 [str(exe), prefix],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                env=env,
                 creationflags=flags,
             )
         except OSError as exc:
