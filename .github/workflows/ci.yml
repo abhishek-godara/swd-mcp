@@ -10,6 +10,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -17,6 +21,7 @@ jobs:
   offline-python-and-manifests:
     name: Offline Python Tests & Manifest Validation (No Live SolidWorks)
     runs-on: windows-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -96,6 +101,7 @@ jobs:
   conditional-dotnet-build:
     name: .NET 8 Sidecar Build (Only When SolidWorks Interop DLLs Exist)
     runs-on: windows-latest
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
