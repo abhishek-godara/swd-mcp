@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 210" width="1280" height="210" role="img" aria-label="swd-mcp safety rails">
+  <title>swd-mcp Safety Rails: 1 SLDWORKS.exe max, at most 2 visible tabs, RAM/hang/dialog gates, and redacted JSONL logs</title>
   <defs>
     <pattern id="rGrid" width="40" height="40" patternUnits="userSpaceOnUse">
       <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#23252d" stroke-width="0.8"/>

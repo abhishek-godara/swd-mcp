@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 390" width="1280" height="390" role="img" aria-label="How swd-mcp works">
+  <title>swd-mcp Architecture: Clients, 5-tier control ladder, .NET 8 STA sidecar, 11 SolidWorks interop DLLs, and closed-loop verification</title>
   <defs>
     <pattern id="bpGrid" width="40" height="40" patternUnits="userSpaceOnUse">
       <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#23252d" stroke-width="0.8"/>
