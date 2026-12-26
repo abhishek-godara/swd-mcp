@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
 
 from swd_mcp.advisor import (
     EquationDrivenBlueprint,
@@ -97,15 +98,77 @@ def _resolve_mcp_backend(backend: BridgeBackend | None = None) -> BridgeBackend:
     return "python"
 
 
-def create_server() -> MCPServer:
-    """Create and configure the swd-mcp MCPServer with 54 tools and mentor prompt."""
+_READ_ONLY_TOOLS: frozenset[str] = frozenset(
+    {
+        "clarify_design_intent",
+        "check_fit_and_dfm",
+        "audit_step_file",
+        "inspect_solidworks_active",
+        "get_sw_health_and_memory",
+        "list_sw_dialogs",
+        "inspect_assembly_mates",
+        "inspect_assembly_tree",
+        "inspect_component_features",
+        "inspect_sketch_status",
+        "list_installed_addins",
+        "audit_kinematics_and_access",
+        "consult_design_guide",
+        "finalize_design_plan",
+        "adjust_design_equations",
+        "plan_assembly_blueprint",
+        "inspect_assembly_context",
+        "plan_assembly_change",
+        "discover_solidworks_actions",
+        "consult_engineering_brain",
+        "discover_sw_commands",
+        "get_active_pmp_state",
+        "assembly_diff",
+        "get_geometry_catalog",
+        "measure_pairwise_clearances",
+        "analyze_mesh_clearance",
+        "get_session_telemetry",
+    }
+)
+
+_DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
+    {
+        "respond_sw_dialog",
+        "execute_solidworks_action",
+        "execute_solidworks_batch",
+        "run_sw_command",
+        "uia_action",
+        "gui_click_grounded",
+        "gui_drag_grounded",
+        "gui_send_keys",
+        "run_sw_python",
+        "swap_mate_entity_live",
+    }
+)
+
+
+def create_server(*, toolset: str | None = None) -> MCPServer:
+    """Create and configure the swd-mcp MCPServer with 54 tools, annotations, resources, and mentor prompt."""
+    active_toolset = (toolset if toolset is not None else os.environ.get("SWD_TOOLSET", "all")).strip().lower()
+    read_only_only = active_toolset in {"read_only", "readonly", "inspect"}
+
     mcp = MCPServer("swd-mcp")
     _orig_tool = mcp.tool
 
     def _logged_tool(*t_args: Any, **t_kwargs: Any) -> Any:
-        decorator = _orig_tool(*t_args, **t_kwargs)
-
         def _wrap(fn: Any) -> Any:
+            tname = str(t_kwargs.get("name") or getattr(fn, "__name__", ""))
+            if read_only_only and tname not in _READ_ONLY_TOOLS:
+                return fn
+            if "annotations" not in t_kwargs:
+                is_ro = tname in _READ_ONLY_TOOLS
+                is_destr = tname in _DESTRUCTIVE_TOOLS
+                t_kwargs["annotations"] = ToolAnnotations(
+                    read_only_hint=is_ro,
+                    destructive_hint=is_destr if not is_ro else False,
+                    idempotent_hint=is_ro,
+                    open_world_hint=False,
+                )
+            decorator = _orig_tool(*t_args, **t_kwargs)
             return decorator(wrap_tool_with_logging(fn, tool_name=t_kwargs.get("name")))
 
         return _wrap
@@ -1243,6 +1306,51 @@ def create_server() -> MCPServer:
             "`capture_section_view` + `capture_exploded_view`; (b) Mechanical Gate — `audit_step_file` (pass explicit "
             "`manufacturing_process`, 0 RED findings, `BREP-001` watertight, real threaded fasteners, true moving DOFs with NO Parallel lock), "
             "`check_fit_and_dfm`, `audit_kinematics_and_access`, and `inspect_solidworks_active` (0 mate errors, 0 GetWhatsWrong)."
+        )
+
+    @mcp.resource(
+        "swd://status/architecture",
+        name="swd_architecture",
+        title="swd-mcp Architecture Summary",
+        description="5-tier control ladder, tool surface, and safety rails for swd-mcp.",
+        mime_type="application/json",
+    )
+    def architecture_resource() -> str:
+        return json.dumps(
+            {
+                "name": "swd-mcp",
+                "version": "3.3.0",
+                "eager_tools": 54,
+                "remote_safe_tools": 42,
+                "catalog_actions": 248,
+                "workbenches": 14,
+                "interop_dlls": 11,
+                "read_only_toolset_env": "SWD_TOOLSET=read_only",
+                "safety_rails": [
+                    "1 SLDWORKS.exe max",
+                    "<= 2 visible document tabs",
+                    "RAM floor & dialog watchdog",
+                    "No raw Dispatch in run_sw_python",
+                ],
+            },
+            indent=2,
+        )
+
+    @mcp.resource(
+        "swd://guides/starter-workflows",
+        name="swd_starter_workflows",
+        title="swd-mcp Starter Engineering Workflows",
+        description="Modes A-E workflow routing guide for SolidWorks MCP sessions.",
+        mime_type="text/markdown",
+    )
+    def starter_workflows_resource() -> str:
+        return (
+            "# swd-mcp Starter Workflows\n\n"
+            "- **Mode A (Takeover):** `inspect_solidworks_active` -> `inspect_assembly_context` -> `plan_assembly_change`\n"
+            "- **Mode B (Blank-Sheet):** `consult_engineering_brain` -> `clarify_design_intent` -> `finalize_design_plan`\n"
+            "- **Mode C (Hybrid Frozen Anchor):** Lock anchor faces, `measure_pairwise_clearances`, mate around datum\n"
+            "- **Mode D (Rebuild from Photo/STEP):** `audit_step_file` + `inspect_assembly_context` -> native parametric rebuild\n"
+            "- **Mode E (Audit-Only):** Set `SWD_TOOLSET=read_only` or run `audit_step_file`, `audit_kinematics_and_access`, `render_dfam_heatmap`\n"
         )
 
     return mcp
