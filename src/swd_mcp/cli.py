@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 import ctypes
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import importlib.metadata
 import importlib.util
 import json
@@ -79,7 +79,7 @@ def _abs_path(path: str | Path) -> str:
 
 
 def _utc_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _unique_backup_path(config_path: Path, timestamp: str | None = None) -> Path:

@@ -18,7 +18,8 @@ import json
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any
+from collections.abc import AsyncIterator
 from urllib.parse import urlparse
 
 from swd_mcp.remote import build_remote_http_app, generate_remote_token
@@ -193,14 +194,26 @@ async def run_relay_client(
                     sem = asyncio.Semaphore(max_concurrent)
                     in_flight: set[asyncio.Task[None]] = set()
 
-                    async def _send_frame(payload_obj: dict[str, Any]) -> None:
+                    async def _send_frame(
+                        payload_obj: dict[str, Any],
+                        *,
+                        _ws: Any = ws,
+                        _lock: asyncio.Lock = send_lock,
+                    ) -> None:
                         try:
-                            async with send_lock:
-                                await ws.send(json.dumps(payload_obj))
+                            async with _lock:
+                                await _ws.send(json.dumps(payload_obj))
                         except Exception:
                             pass
 
-                    async def _handle_request_frame(req_frame: dict[str, Any], rid: str) -> None:
+                    async def _handle_request_frame(
+                        req_frame: dict[str, Any],
+                        rid: str,
+                        *,
+                        _sem: asyncio.Semaphore = sem,
+                        _timeout: float = req_timeout_sec,
+                        _send: Any = _send_frame,
+                    ) -> None:
                         try:
                             status, resp_headers, resp_body = await asyncio.wait_for(
                                 dispatch_asgi_request(
@@ -211,9 +224,9 @@ async def run_relay_client(
                                     body=str(req_frame.get("body", "")),
                                     internal_token=internal_token,
                                 ),
-                                timeout=req_timeout_sec,
+                                timeout=_timeout,
                             )
-                        except asyncio.TimeoutError:
+                        except TimeoutError:
                             status = 504
                             resp_headers = {"content-type": "application/json; charset=utf-8"}
                             resp_body = json.dumps(
@@ -233,8 +246,8 @@ async def run_relay_client(
                                 }
                             )
                         finally:
-                            sem.release()
-                        await _send_frame(
+                            _sem.release()
+                        await _send(
                             {
                                 "type": "mcp_response",
                                 "id": rid,

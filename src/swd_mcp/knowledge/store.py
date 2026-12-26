@@ -7,7 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
-from typing import Any, Literal
+from typing import Literal
 import urllib.error
 import urllib.request
 
@@ -428,7 +428,7 @@ class KnowledgeStore:
             chunks = _chunk_markdown_or_text(text, source_label=rel_path)
             file_has_emb = True
             for idx, (section_title, content) in enumerate(chunks):
-                chunk_id = hashlib.sha256(f"{rel_path}::{idx}".encode("utf-8")).hexdigest()[:24]
+                chunk_id = hashlib.sha256(f"{rel_path}::{idx}".encode()).hexdigest()[:24]
                 content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
                 active_chunk_ids.add(chunk_id)
 

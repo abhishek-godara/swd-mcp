@@ -13,13 +13,14 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 _SECRET_KEYS = ("token", "secret", "password", "api_key", "apikey", "authorization")
 _MAX_VALUE_LEN = 600
-_DEFAULT_SESSION_ID = f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:8]}"
+_DEFAULT_SESSION_ID = f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}_{uuid.uuid4().hex[:8]}"
 
 
 def get_log_dir(override: str | Path | None = None) -> Path:
@@ -41,11 +42,11 @@ def current_session_id() -> str:
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _today_str() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return datetime.now(UTC).strftime("%Y-%m-%d")
 
 
 def _redact_and_trim(value: Any, *, depth: int = 0) -> Any:
@@ -265,7 +266,7 @@ def export_analysis_bundle(
     target = (
         Path(output_path)
         if output_path
-        else root / "bundles" / f"swd_feedback_bundle_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+        else root / "bundles" / f"swd_feedback_bundle_{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

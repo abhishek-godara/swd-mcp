@@ -5,7 +5,8 @@ from contextlib import contextmanager
 from enum import StrEnum
 import math
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 from pydantic import BaseModel, Field
 
@@ -919,7 +920,7 @@ class SolidWorksExecutor:
                     x2, y2 = mm_to_m(p["x2_mm"]), mm_to_m(p["y2_mm"])
                     w_m = mm_to_m(p["width_mm"])
                     preview.update({"p1_m": [x1, y1], "p2_m": [x2, y2], "width_m": w_m})
-                    slot_fn = getattr(sketch_mgr, "CreateSketchSlot", None) or getattr(sketch_mgr, "CreateSlot")
+                    slot_fn = getattr(sketch_mgr, "CreateSketchSlot", None) or sketch_mgr.CreateSlot
                     slot_fn(0, 0, w_m, x1, y1, 0.0, x2, y2, 0.0, 0.0, 0.0, 0.0, 1, False)
                     return {"created": "slot"}, preview
 
@@ -1373,7 +1374,6 @@ class SolidWorksExecutor:
             comp = self._find_component(doc, cname)
             if hasattr(sw_app, "GetMathUtility"):
                 math_util = _call_or_attr(sw_app, "GetMathUtility")
-                vec = math_util.CreateVector(_double_array_variant(math_util, [dx_m, dy_m, dz_m]))
                 xform = math_util.CreateTransform(_double_array_variant(math_util, [1, 0, 0, 0, 1, 0, 0, 0, 1, dx_m, dy_m, dz_m, 1, 0, 0, 0]))
                 comp.Transform2 = xform
             elif hasattr(comp, "SetTransform"):

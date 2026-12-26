@@ -674,8 +674,8 @@ def _generic_mechanism_template(
     ]
 
     skeleton_desc = (
-        f"Top-Level Assembly Master Skeleton on Front/Top Planes defining datum pivots across "
-        f"L_Mechanism_Span and shared interface variable D_Interface_Pin."
+        "Top-Level Assembly Master Skeleton on Front/Top Planes defining datum pivots across "
+        "L_Mechanism_Span and shared interface variable D_Interface_Pin."
     )
     return skeleton_desc, bom, variables, contracts, assumptions
 

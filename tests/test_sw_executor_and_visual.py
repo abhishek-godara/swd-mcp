@@ -4,6 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 from PIL import Image
 import pytest
@@ -390,11 +391,12 @@ def test_fourbar_catalog_and_python_executor_actions() -> None:
         SelectByID2=lambda *a: True,
         SelectByRay=lambda *a: recorded.append(("SelectByRay", round(a[0] * 1000, 1), round(a[2] * 1000, 1), a[8])) or True,
     )
-    fake_dim = lambda val_list: SimpleNamespace(
-        GetDimension2=lambda idx: SimpleNamespace(
-            SetSystemValue3=lambda v, cfg, _n: recorded.append(("Dim", round(v * 1000, 2)))
+    def fake_dim(val_list):
+        return SimpleNamespace(
+            GetDimension2=lambda idx: SimpleNamespace(
+                SetSystemValue3=lambda v, cfg, _n: recorded.append(("Dim", round(v * 1000, 2)))
+            )
         )
-    )
     fake_doc = SimpleNamespace(
         GetTitle=lambda: "Link1_Ground.SLDPRT",
         SketchManager=fake_sketch_mgr,

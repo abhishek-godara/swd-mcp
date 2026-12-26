@@ -1,7 +1,7 @@
 """Persistent DuckDB Engineering Brain (anatomy cards, manufacturing profiles, SW playbooks, and cached recipes)."""
 
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import math
 from pathlib import Path
@@ -642,7 +642,7 @@ class EngineeringBrainStore:
 
     def ensure_seeded(self) -> None:
         """Populate built-in domain cards/profiles/playbooks idempotently without overwriting user edits."""
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now(UTC).replace(tzinfo=None)
         for cid, title, cat, kws, payload, src in _seed_anatomy_cards():
             self._conn.execute(
                 """
@@ -981,7 +981,7 @@ class EngineeringBrainStore:
         if not rec_id:
             raise ValueError("key must contain alphanumeric characters.")
 
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = datetime.now(UTC).replace(tzinfo=None)
         enriched = dict(payload)
         enriched.setdefault("kind", kind)
         title = str(enriched.get("title") or enriched.get("process_name") or key.strip())

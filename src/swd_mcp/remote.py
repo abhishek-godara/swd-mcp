@@ -23,7 +23,8 @@ import os
 from pathlib import Path
 import re
 import secrets
-from typing import Any, Callable, Iterable
+from typing import Any
+from collections.abc import Callable, Iterable
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings

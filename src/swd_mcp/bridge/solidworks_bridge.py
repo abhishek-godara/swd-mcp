@@ -5,7 +5,8 @@ from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
 import subprocess
-from typing import Any, Iterator
+from typing import Any
+from collections.abc import Iterator
 
 from pydantic import BaseModel, Field
 

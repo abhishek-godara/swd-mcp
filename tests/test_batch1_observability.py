@@ -10,7 +10,6 @@ import pytest
 
 from swd_mcp.bridge import (
     BridgeStatus,
-    DotNetSolidWorksBridge,
     SolidWorksAssemblyMatesResult,
     SolidWorksBridge,
     SolidWorksInspectionResult,

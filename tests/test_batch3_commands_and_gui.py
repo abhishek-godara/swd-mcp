@@ -52,7 +52,8 @@ def test_pmp_state_reports_unavailable_without_hwnd() -> None:
 
 
 def test_hwnd_locked_gui_guards_block_pid_mismatch() -> None:
-    fake_pid = lambda hwnd: 42 if hwnd == 1001 else 999
+    def fake_pid(hwnd):
+        return 42 if hwnd == 1001 else 999
 
     assert validate_hwnd_target(1001, 42, pid_lookup=fake_pid)["allowed"] is True
     bad = validate_hwnd_target(2002, 42, pid_lookup=fake_pid)
