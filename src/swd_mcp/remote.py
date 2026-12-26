@@ -40,6 +40,7 @@ REMOTE_BLOCKED_TOOLS: frozenset[str] = frozenset(
         "respond_sw_dialog",
         "export_feedback_bundle",
         "get_session_telemetry",
+        "record_session_feedback",
         "ingest_knowledge_folder",
     }
 )
@@ -111,6 +112,22 @@ _PATH_ARG_NAMES: frozenset[str] = frozenset(
 
 _FILENAME_FRAGMENT_KEYS: frozenset[str] = frozenset({"suffix", "prefix"})
 _WIN_ABS_RE = re.compile(r"^[A-Za-z]:[\\/]")
+_REQUIRED_OUTPUT_DIR_TOOLS: frozenset[str] = frozenset(
+    {
+        "capture_motion_sweep",
+        "capture_solidworks_visual",
+        "capture_mate_focus",
+        "capture_labeled_overview",
+    }
+)
+_REQUIRED_OUTPUT_DIR_ACTIONS: frozenset[str] = frozenset(
+    {
+        "capture_motion_sweep",
+        "capture_solidworks_visual",
+        "capture_mate_focus",
+        "capture_labeled_overview",
+    }
+)
 _DB_DEFAULT_TOOLS: frozenset[str] = frozenset(
     {
         "consult_design_guide",
@@ -142,7 +159,11 @@ def is_path_within_allowed_dir(candidate: str | Path, allowed_dir: Path) -> bool
     root = allowed_dir.expanduser().resolve()
     try:
         p = Path(raw).expanduser()
-        target = p.resolve() if p.is_absolute() else (root / p).resolve()
+        # Reject relative paths outright in remote-safe mode so downstream tools
+        # cannot resolve them against process CWD outside --allowed-dir.
+        if not p.is_absolute():
+            return False
+        target = p.resolve()
     except OSError:
         return False
     return target == root or root in target.parents
@@ -214,6 +235,11 @@ def validate_remote_tool_call(
             return f"Action '{act}' is disabled in --remote-safe mode."
         if bool(args.get("allow_spawn", False)):
             return "Launching new SolidWorks processes (allow_spawn=True) is disabled in --remote-safe mode."
+        if act in _REQUIRED_OUTPUT_DIR_ACTIONS:
+            params = args.get("params") if isinstance(args.get("params"), dict) else {}
+            od = params.get("output_dir")
+            if not isinstance(od, str) or not od.strip():
+                return f"Action '{act}' requires an explicit output_dir inside --allowed-dir ({allowed_dir.resolve()})."
     elif tool_name == "execute_solidworks_batch":
         actions = args.get("actions") or []
         if isinstance(actions, list):
@@ -222,6 +248,16 @@ def validate_remote_tool_call(
                     act = str(step.get("action", "")).strip().lower()
                     if act in REMOTE_BLOCKED_ACTIONS:
                         return f"Batch step {idx} action '{act}' is disabled in --remote-safe mode."
+                    if act in _REQUIRED_OUTPUT_DIR_ACTIONS:
+                        params = step.get("params") if isinstance(step.get("params"), dict) else {}
+                        od = params.get("output_dir")
+                        if not isinstance(od, str) or not od.strip():
+                            return f"Batch step {idx} action '{act}' requires an explicit output_dir inside --allowed-dir ({allowed_dir.resolve()})."
+
+    if tool_name in _REQUIRED_OUTPUT_DIR_TOOLS:
+        od = args.get("output_dir")
+        if not isinstance(od, str) or not od.strip():
+            return f"Tool '{tool_name}' requires an explicit output_dir inside --allowed-dir ({allowed_dir.resolve()})."
 
     # Guard default DB paths: force callers in remote-safe mode to stay inside allowed_dir or :memory:
     if tool_name in _DB_DEFAULT_TOOLS:
