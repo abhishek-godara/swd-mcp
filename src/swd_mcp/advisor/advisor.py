@@ -11,7 +11,12 @@ import urllib.request
 
 from pydantic import BaseModel, Field
 
-from swd_mcp.knowledge.store import KnowledgeChunkHit, KnowledgeStore, resolve_gemini_api_key
+from swd_mcp.knowledge.store import (
+    KnowledgeChunkHit,
+    KnowledgeStore,
+    get_shared_starter_store,
+    resolve_gemini_api_key,
+)
 
 MentorMode = Literal["engineering", "quick"]
 
@@ -493,18 +498,14 @@ def consult_design_guide(
     archetype = _classify_archetype(combined_prompt)
     uncertain, delegated = _detect_uncertainty_and_delegation(user_context or topic)
 
-    owns_store = store is None
-    active_store = store or KnowledgeStore(db_path=":memory:")
-    try:
+    active_store = store or get_shared_starter_store()
+    if store is not None:
         active_store.ensure_starter_ingested(use_embeddings=use_llm)
-        hits = active_store.search(
-            f"{topic} {user_context} {archetype} solidworks equations dfm",
-            top_k=4,
-            use_embeddings=use_llm,
-        )
-    finally:
-        if owns_store:
-            active_store.close()
+    hits = active_store.search(
+        f"{topic} {user_context} {archetype} solidworks equations dfm",
+        top_k=4,
+        use_embeddings=use_llm,
+    )
 
     anchors = _anchors_for_archetype(archetype)
     defaults = _default_params_for_archetype(archetype)
@@ -992,18 +993,14 @@ def finalize_design_plan(
     solved_vars = _solve_equations(raw_vars)
     eq_text = _render_equations_text(solved_vars)
 
-    owns_store = store is None
-    active_store = store or KnowledgeStore(db_path=":memory:")
-    try:
+    active_store = store or get_shared_starter_store()
+    if store is not None:
         active_store.ensure_starter_ingested(use_embeddings=use_llm)
-        hits = active_store.search(
-            f"{design_name} {archetype} {resolved_process} equations global variables dfm",
-            top_k=4,
-            use_embeddings=use_llm,
-        )
-    finally:
-        if owns_store:
-            active_store.close()
+    hits = active_store.search(
+        f"{design_name} {archetype} {resolved_process} equations global variables dfm",
+        top_k=4,
+        use_embeddings=use_llm,
+    )
 
     dfm_notes = [
         f"Minimum wall floor enforced at {min_wall:.2f} mm for '{resolved_process}'.",

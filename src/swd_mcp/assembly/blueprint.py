@@ -11,7 +11,7 @@ from swd_mcp.advisor.advisor import (
     _render_equations_text,
     _solve_equations,
 )
-from swd_mcp.knowledge.store import KnowledgeStore
+from swd_mcp.knowledge.store import KnowledgeStore, get_shared_starter_store
 
 
 class BomItem(BaseModel):
@@ -756,18 +756,14 @@ def plan_assembly_blueprint(
                 }
             )
 
-    owns_store = store is None
-    active_store = store or KnowledgeStore(db_path=":memory:")
-    try:
+    active_store = store or get_shared_starter_store()
+    if store is not None:
         active_store.ensure_starter_ingested(use_embeddings=use_embeddings)
-        hits = active_store.search(
-            f"{mechanism_request} {archetype} master skeleton cross-part equations mate contract",
-            top_k=4,
-            use_embeddings=use_embeddings,
-        )
-    finally:
-        if owns_store:
-            active_store.close()
+    hits = active_store.search(
+        f"{mechanism_request} {archetype} master skeleton cross-part equations mate contract",
+        top_k=4,
+        use_embeddings=use_embeddings,
+    )
 
     citations = [
         {

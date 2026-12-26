@@ -46,6 +46,7 @@ from swd_mcp.bridge import (
 )
 from swd_mcp.intent import ClarifierEngine, DesignIntentIR
 from swd_mcp.knowledge import BrainRecordKind, EngineeringBrainStore, KnowledgeStore
+from swd_mcp.knowledge.store import open_read_knowledge_store
 from swd_mcp.perception import (
     analyze_pair_clearances,
     build_labeled_contact_sheet,
@@ -472,7 +473,7 @@ def create_server() -> MCPServer:
         use_llm: bool = True,
     ) -> dict[str, Any]:
         """Consult Senior SolidWorks Mentor & RAG store; reframes 'I don't know' with loose anchors."""
-        with KnowledgeStore(db_path=db_path or ":memory:") as store:
+        with open_read_knowledge_store(db_path=db_path) as store:
             result = run_consult_design_guide(
                 topic=topic,
                 user_context=user_context,
@@ -496,7 +497,7 @@ def create_server() -> MCPServer:
         use_llm: bool = True,
     ) -> dict[str, Any]:
         """Generate an Equation-Driven SolidWorks Build Blueprint with Global Variables & datum steps."""
-        with KnowledgeStore(db_path=db_path or ":memory:") as store:
+        with open_read_knowledge_store(db_path=db_path) as store:
             blueprint = run_finalize_design_plan(
                 design_name=design_name,
                 requirements_summary=requirements_summary,
@@ -542,7 +543,7 @@ def create_server() -> MCPServer:
         use_embeddings: bool = True,
     ) -> dict[str, Any]:
         """Decompose a multi-part mechanism into custom/COTS BOM, shared equations, mate contracts, and build order."""
-        with KnowledgeStore(db_path=db_path or ":memory:") as store:
+        with open_read_knowledge_store(db_path=db_path) as store:
             bp = run_plan_assembly_blueprint(
                 mechanism_request=mechanism_request,
                 assembly_name=assembly_name,

@@ -1,13 +1,16 @@
 """DuckDB-backed RAG knowledge store with Gemini AI Studio embeddings & offline BM25."""
 
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
-from typing import Literal
+import threading
+from typing import Any, Literal
 import urllib.error
 import urllib.request
 
@@ -62,8 +65,53 @@ def resolve_gemini_api_key(env_path: str | Path | None = None) -> str | None:
     return None
 
 
-def _tokenize(text: str) -> list[str]:
+def tokenize_text(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
+
+
+def _tokenize(text: str) -> list[str]:
+    return tokenize_text(text)
+
+
+def compute_bm25_scores(
+    query_tokens: list[str],
+    doc_tokens_list: list[list[str]],
+    *,
+    doc_freqs: Counter[str] | None = None,
+    avgdl: float | None = None,
+    tf_counts_list: list[Counter[str]] | None = None,
+    k1: float = 1.5,
+    b: float = 0.75,
+) -> list[float]:
+    """Compute additive-smoothed BM25 scores for pre-tokenized documents."""
+    n_docs = len(doc_tokens_list)
+    if not query_tokens or n_docs == 0:
+        return [0.0] * n_docs
+    if doc_freqs is None:
+        df_map: Counter[str] = Counter()
+        for toks in doc_tokens_list:
+            for t in set(toks):
+                df_map[t] += 1
+        doc_freqs = df_map
+    if avgdl is None:
+        avgdl = sum(len(t) for t in doc_tokens_list) / max(1, n_docs)
+
+    q_unique = set(query_tokens)
+    scores: list[float] = []
+    for idx, toks in enumerate(doc_tokens_list):
+        dl = max(1, len(toks))
+        tf_counts = tf_counts_list[idx] if tf_counts_list is not None else Counter(toks)
+        score = 0.0
+        for term in q_unique:
+            df = doc_freqs.get(term, 0)
+            if df == 0:
+                continue
+            idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
+            tf = tf_counts.get(term, 0)
+            if tf > 0:
+                score += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dl / avgdl))
+        scores.append(score)
+    return scores
 
 
 def _chunk_markdown_or_text(
@@ -245,6 +293,15 @@ class KnowledgeStore:
         self.max_storage_gb = float(max_storage_gb)
         self._conn = duckdb.connect(self.db_path)
         self._init_schema()
+        self._corpus_cache: tuple[
+            list[tuple[str, str, str, str, Any]],
+            list[list[str]],
+            list[Counter[str]],
+            Counter[str],
+            float,
+            bool,
+        ] | None = None
+        self._lock = threading.RLock()
 
     def _init_schema(self) -> None:
         self._conn.execute(
@@ -508,6 +565,8 @@ class KnowledgeStore:
                 stale_files,
             )
 
+        # Invalidate cached BM25 index after any ingest mutation
+        self._corpus_cache = None
         budget_status = self.storage_status(max_storage_gb=budget_gb)
         return IngestResult(
             knowledge_dir=str(kdir),
@@ -541,6 +600,39 @@ class KnowledgeStore:
             return self.ingest_folder(kdir, use_embeddings=use_embeddings)
         return None
 
+    def _get_corpus_index(
+        self,
+    ) -> tuple[
+        list[tuple[str, str, str, str, Any]],
+        list[list[str]],
+        list[Counter[str]],
+        Counter[str],
+        float,
+        bool,
+    ]:
+        if self._corpus_cache is not None:
+            return self._corpus_cache
+        rows = self._conn.execute(
+            """
+            SELECT chunk_id, source_path, section_title, content, embedding
+            FROM knowledge_chunks
+            ORDER BY source_path, chunk_index
+            """
+        ).fetchall()
+        doc_tokens_list: list[list[str]] = []
+        tf_counts_list: list[Counter[str]] = []
+        doc_freqs: Counter[str] = Counter()
+        for _cid, src, title, content, _emb in rows:
+            toks = tokenize_text(f"{src} {title} {title} {content}")
+            doc_tokens_list.append(toks)
+            tf_counts_list.append(Counter(toks))
+            for t in set(toks):
+                doc_freqs[t] += 1
+        avgdl = sum(len(t) for t in doc_tokens_list) / max(1, len(rows))
+        has_embs = any(r[4] is not None for r in rows)
+        self._corpus_cache = (rows, doc_tokens_list, tf_counts_list, doc_freqs, avgdl, has_embs)
+        return self._corpus_cache
+
     def search(
         self,
         query: str,
@@ -549,54 +641,27 @@ class KnowledgeStore:
         use_embeddings: bool = True,
     ) -> list[KnowledgeChunkHit]:
         """Hybrid (Gemini cosine + BM25) or offline BM25 search over indexed chunks."""
-        rows = self._conn.execute(
-            """
-            SELECT chunk_id, source_path, section_title, content, embedding
-            FROM knowledge_chunks
-            ORDER BY source_path, chunk_index
-            """
-        ).fetchall()
+        with self._lock:
+            rows, doc_tokens_list, tf_counts_list, doc_freqs, avgdl, has_stored_embs = self._get_corpus_index()
         if not rows:
             return []
 
-        query_tokens = _tokenize(query)
+        query_tokens = tokenize_text(query)
         if not query_tokens:
             return []
 
-        doc_tokens_list: list[list[str]] = []
-        doc_freqs: Counter[str] = Counter()
-        for _cid, src, title, content, _emb in rows:
-            toks = _tokenize(f"{src} {title} {title} {content}")
-            doc_tokens_list.append(toks)
-            for t in set(toks):
-                doc_freqs[t] += 1
-
         n_docs = len(rows)
-        avgdl = sum(len(t) for t in doc_tokens_list) / max(1, n_docs)
-        k1 = 1.5
-        b = 0.75
-
-        bm25_raw: list[float] = []
-        q_unique = set(query_tokens)
-        for toks in doc_tokens_list:
-            dl = max(1, len(toks))
-            tf_counts = Counter(toks)
-            score = 0.0
-            for term in q_unique:
-                df = doc_freqs.get(term, 0)
-                if df == 0:
-                    continue
-                idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
-                tf = tf_counts.get(term, 0)
-                if tf > 0:
-                    score += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dl / avgdl))
-            bm25_raw.append(score)
-
+        bm25_raw = compute_bm25_scores(
+            query_tokens,
+            doc_tokens_list,
+            doc_freqs=doc_freqs,
+            avgdl=avgdl,
+            tf_counts_list=tf_counts_list,
+        )
         max_bm25 = max(bm25_raw) if bm25_raw else 0.0
 
         # Optional semantic similarity via Gemini embeddings
         query_emb: np.ndarray | None = None
-        has_stored_embs = any(r[4] is not None for r in rows)
         if use_embeddings and self.api_key and has_stored_embs:
             try:
                 q_vec = embed_text_gemini(query, api_key=self.api_key, model=self.embedding_model)
@@ -647,3 +712,33 @@ class KnowledgeStore:
 
         hits.sort(key=lambda h: h.score, reverse=True)
         return hits[: max(1, top_k)]
+
+
+_SHARED_STARTER_LOCK = threading.Lock()
+_SHARED_STARTER_STORE: KnowledgeStore | None = None
+
+
+def get_shared_starter_store() -> KnowledgeStore:
+    """Return a process-wide cached offline starter KnowledgeStore (avoids re-ingesting per call)."""
+    global _SHARED_STARTER_STORE
+    with _SHARED_STARTER_LOCK:
+        if _SHARED_STARTER_STORE is None:
+            store = KnowledgeStore(db_path=":memory:", api_key="")
+            store.ensure_starter_ingested(use_embeddings=False)
+            _SHARED_STARTER_STORE = store
+        return _SHARED_STARTER_STORE
+
+
+@contextmanager
+def open_read_knowledge_store(db_path: str | Path | None = None) -> Iterator[KnowledgeStore]:
+    """Yield explicit db_path, persisted knowledge.duckdb if present, or cached starter store."""
+    if db_path is not None:
+        with KnowledgeStore(db_path=db_path) as store:
+            yield store
+        return
+    default_db = default_project_root() / "knowledge.duckdb"
+    if default_db.is_file():
+        with KnowledgeStore(db_path=default_db) as store:
+            yield store
+        return
+    yield get_shared_starter_store()

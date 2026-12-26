@@ -1,9 +1,7 @@
 """Persistent DuckDB Engineering Brain (anatomy cards, manufacturing profiles, SW playbooks, and cached recipes)."""
 
-from collections import Counter
 from datetime import datetime, UTC
 import json
-import math
 from pathlib import Path
 import re
 from typing import Any, Literal
@@ -11,9 +9,10 @@ from typing import Any, Literal
 import duckdb
 from pydantic import BaseModel, Field
 
-from swd_mcp.knowledge.store import default_project_root
+from swd_mcp.knowledge.store import compute_bm25_scores, default_project_root, tokenize_text
 
-_TOKEN_RE = re.compile(r"[a-z0-9_]+")
+def _tokenize(text: str) -> list[str]:
+    return tokenize_text(text)
 _SIZE_SPEC_RE = re.compile(
     r"(\b\d+(?:\.\d+)?\s*(?:mm|cm|m|in|inch|inches|ft)\b"
     r"|\b\d+(?:\.\d+)?\s*[xX]\s*\d+(?:\.\d+)?"
@@ -50,10 +49,6 @@ BrainRecordKind = Literal[
     "recipe",
     "verified_recipe",
 ]
-
-
-def _tokenize(text: str) -> list[str]:
-    return _TOKEN_RE.findall(text.lower())
 
 
 _ANATOMY_STOPWORDS = frozenset(
@@ -146,31 +141,10 @@ def _bm25_rank(
         return []
 
     tokenized_docs = [_tokenize(text) for _, text, _ in docs]
-    df_counts: Counter[str] = Counter()
-    for toks in tokenized_docs:
-        for t in set(toks):
-            df_counts[t] += 1
-
-    n_docs = len(docs)
-    avgdl = sum(len(t) for t in tokenized_docs) / max(1, n_docs)
-    k1 = 1.5
-    b = 0.75
-    q_unique = set(q_tokens)
+    raw_scores = compute_bm25_scores(q_tokens, tokenized_docs)
 
     scored: list[tuple[float, str, dict[str, Any]]] = []
-    for (rec_id, _text, payload), toks in zip(docs, tokenized_docs, strict=True):
-        dl = max(1, len(toks))
-        tf_counts = Counter(toks)
-        score = 0.0
-        for term in q_unique:
-            df = df_counts.get(term, 0)
-            if df == 0:
-                continue
-            # Additive +1 smoothing keeps single-row tables positive while preserving BM25 ordering
-            idf = math.log(1.0 + (n_docs - df + 0.5) / (df + 0.5))
-            tf = tf_counts.get(term, 0)
-            if tf > 0:
-                score += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dl / avgdl))
+    for (rec_id, _text, payload), score in zip(docs, raw_scores, strict=True):
         if score >= min_score:
             scored.append((round(score, 6), rec_id, payload))
 
@@ -575,20 +549,25 @@ def _seed_playbooks() -> list[tuple[str, str, list[str], dict[str, Any]]]:
 class EngineeringBrainStore:
     """Persistent DuckDB store for anatomy cards, manufacturing profiles, SW playbooks, and learned recipes."""
 
+    _initialized_files: set[str] = set()
+
     def __init__(self, db_path: str | Path | None = None) -> None:
         if db_path is None:
-            resolved = str(default_brain_db_path())
+            resolved = str(default_brain_db_path().resolve())
         elif str(db_path) == ":memory:":
             resolved = ":memory:"
         else:
-            resolved = str(Path(db_path))
+            resolved = str(Path(db_path).resolve())
 
         self.db_path = resolved
         if resolved != ":memory:":
             Path(resolved).parent.mkdir(parents=True, exist_ok=True)
         self._conn = duckdb.connect(resolved)
-        self._init_schema()
-        self.ensure_seeded()
+        if resolved == ":memory:" or resolved not in self._initialized_files or not Path(resolved).exists():
+            self._init_schema()
+            self.ensure_seeded()
+            if resolved != ":memory:":
+                self._initialized_files.add(resolved)
 
     def _init_schema(self) -> None:
         self._conn.execute(
