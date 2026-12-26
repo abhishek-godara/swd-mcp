@@ -4,13 +4,13 @@
 </p>
 
 <p align="center">
-  <a href="https://swd-mcp.abhishek-godara.workers.dev"><img src="https://img.shields.io/badge/website-swd--mcp.workers.dev-e11d48.svg?style=flat-square" alt="Live Website and OAuth Relay" /></a>
-  <a href="https://pypi.org/project/swd-mcp/"><img src="https://img.shields.io/pypi/v/swd-mcp?style=flat-square&color=0ea5e9&label=PyPI" alt="PyPI swd-mcp" /></a>
-  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=swd-mcp"><img src="https://img.shields.io/badge/MCP%20Registry-active-16a34a.svg?style=flat-square" alt="Official MCP Registry active" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20NC%201.0-0ea5e9.svg?style=flat-square" alt="PolyForm Noncommercial 1.0.0" /></a>
-  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Offline%20Green-22c55e.svg?style=flat-square" alt="Offline CI and .NET 8 Build" /></a>
-  <a href="#verified-vs-unverified"><img src="https://img.shields.io/badge/SW%202026-Verified%20Live-16a34a.svg?style=flat-square" alt="SolidWorks 2026 Verified Live" /></a>
-  <a href="./docs/REMOTE_WEB_CHATBOT_SETUP.md"><img src="https://img.shields.io/badge/mode-stdio%20%7C%20OAuth%202.0%20relay-f59e0b.svg?style=flat-square" alt="Local stdio default or OAuth 2.0 web relay" /></a>
+  <a href="https://swd-mcp.abhishek-godara.workers.dev"><img src="https://img.shields.io/badge/website-swd--mcp.workers.dev-be123c.svg?style=flat-square" alt="Live Website and OAuth Relay" /></a>
+  <a href="https://pypi.org/project/swd-mcp/"><img src="https://img.shields.io/pypi/v/swd-mcp?style=flat-square&color=0369a1&label=PyPI" alt="PyPI swd-mcp" /></a>
+  <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=swd-mcp"><img src="https://img.shields.io/badge/MCP%20Registry-active-15803d.svg?style=flat-square" alt="Official MCP Registry active" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20NC%201.0-0369a1.svg?style=flat-square" alt="PolyForm Noncommercial 1.0.0" /></a>
+  <a href="./.github/workflows/ci.yml"><img src="https://img.shields.io/badge/CI-Offline%20Green-15803d.svg?style=flat-square" alt="Offline CI and .NET 8 Build" /></a>
+  <a href="#verified-vs-unverified"><img src="https://img.shields.io/badge/SW%202026-Verified%20Live-15803d.svg?style=flat-square" alt="SolidWorks 2026 Verified Live" /></a>
+  <a href="./docs/REMOTE_WEB_CHATBOT_SETUP.md"><img src="https://img.shields.io/badge/mode-stdio%20%7C%20OAuth%202.0%20relay-b45309.svg?style=flat-square" alt="Local stdio default or OAuth 2.0 web relay" /></a>
 </p>
 
 **`swd-mcp` (`v3.3`)** is a source-available (**PolyForm Noncommercial 1.0.0** — free for individuals, students, hobbyists, and non-commercial research) SolidWorks MCP server pairing an **early-bound `.NET 8` STA sidecar** (referencing all **11** installed SolidWorks interop DLLs) with **closed-loop visual, geometric, and DOF verification**, hard session safety rails, and an **OAuth 2.0 + PKCE outbound relay** for **ChatGPT (Free+), Claude.ai (Free+), and Gemini Web (Pro+)**. Set up locally or connect web chatbots at [**`swd-mcp.abhishek-godara.workers.dev`**](https://swd-mcp.abhishek-godara.workers.dev).
