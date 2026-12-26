@@ -36,20 +36,22 @@ def resolve_bridge_backend(backend: str | None = None) -> BridgeBackend:
 
 
 def default_dotnet_exe_path() -> Path | None:
-    """Locate the compiled Release SwdMcp.DotNetBridge executable if built locally."""
+    """Locate the prebuilt or compiled Release SwdMcp.DotNetBridge executable if present."""
     here = Path(__file__).resolve()
+    rel_candidates = (
+        Path("sidecar") / "SwdMcp.DotNetBridge.exe",
+        Path("dotnet")
+        / "SwdMcp.DotNetBridge"
+        / "bin"
+        / "Release"
+        / "net8.0-windows"
+        / "SwdMcp.DotNetBridge.exe",
+    )
     for parent in here.parents:
-        candidate = (
-            parent
-            / "dotnet"
-            / "SwdMcp.DotNetBridge"
-            / "bin"
-            / "Release"
-            / "net8.0-windows"
-            / "SwdMcp.DotNetBridge.exe"
-        )
-        if candidate.is_file():
-            return candidate
+        for rel in rel_candidates:
+            candidate = parent / rel
+            if candidate.is_file():
+                return candidate
     return None
 
 

@@ -22,6 +22,8 @@ dependencies = [
     "mcp>=2.0",
     "numpy>=1.26",
     "scipy>=1.13",
+    "pillow>=10.0",
+    "trimesh>=4.0",
 ]
 
 [project.urls]
