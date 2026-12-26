@@ -146,10 +146,31 @@ _DESTRUCTIVE_TOOLS: frozenset[str] = frozenset(
 )
 
 
+_CORE_TOOLS: frozenset[str] = frozenset(
+    {
+        "inspect_solidworks_active",
+        "get_sw_health_and_memory",
+        "discover_solidworks_actions",
+        "execute_solidworks_action",
+        "execute_solidworks_batch",
+        "inspect_assembly_mates",
+        "inspect_assembly_tree",
+        "get_geometry_catalog",
+        "measure_pairwise_clearances",
+        "test_dof_wiggle",
+        "capture_solidworks_visual",
+        "compare_visual_diff",
+        "snapshot_assembly",
+        "assembly_diff",
+    }
+)
+
+
 def create_server(*, toolset: str | None = None) -> MCPServer:
-    """Create and configure the swd-mcp MCPServer with 54 tools, annotations, resources, and mentor prompt."""
+    """Create and configure the swd-mcp MCPServer (toolset: 'all'/'full', 'core' (14 tools), or 'read_only')."""
     active_toolset = (toolset if toolset is not None else os.environ.get("SWD_TOOLSET", "all")).strip().lower()
-    read_only_only = active_toolset in {"read_only", "readonly", "inspect"}
+    read_only_only = active_toolset in {"read_only", "read-only", "readonly", "inspect"}
+    core_only = active_toolset == "core"
 
     mcp = MCPServer("swd-mcp")
     _orig_tool = mcp.tool
@@ -158,6 +179,8 @@ def create_server(*, toolset: str | None = None) -> MCPServer:
         def _wrap(fn: Any) -> Any:
             tname = str(t_kwargs.get("name") or getattr(fn, "__name__", ""))
             if read_only_only and tname not in _READ_ONLY_TOOLS:
+                return fn
+            if core_only and tname not in _CORE_TOOLS:
                 return fn
             if "annotations" not in t_kwargs:
                 is_ro = tname in _READ_ONLY_TOOLS

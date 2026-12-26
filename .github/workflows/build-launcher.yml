@@ -1,0 +1,63 @@
+name: Build Windows Launcher & Provenance
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "dotnet/SwdMcp.Launcher/**"
+      - ".github/workflows/build-launcher.yml"
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  build-launcher:
+    name: Build SwdMcp.Launcher.exe + SHA-256 + Attestation
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish SwdMcp.Launcher.exe (framework-dependent single-file)
+        shell: pwsh
+        run: |
+          dotnet publish dotnet/SwdMcp.Launcher/SwdMcp.Launcher.csproj `
+            -c Release `
+            -r win-x64 `
+            --no-self-contained `
+            -p:PublishSingleFile=true `
+            -o out
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $exe = Get-Item out/SwdMcp.Launcher.exe
+          $hash = (Get-FileHash -Path $exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  SwdMcp.Launcher.exe" | Set-Content -Path out/SHA256SUMS.txt -Encoding ascii
+          Get-Content out/SHA256SUMS.txt
+
+      - name: Attest build provenance (free GitHub supply-chain verification)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: out/SwdMcp.Launcher.exe
+
+      - name: Upload launcher artifact and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwdMcp.Launcher-win-x64
+          path: |
+            out/SwdMcp.Launcher.exe
+            out/SHA256SUMS.txt
+          if-no-files-found: error

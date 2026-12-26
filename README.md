@@ -33,6 +33,38 @@ Most SolidWorks MCP servers rely on late-bound `pywin32` and dump 150–196 flat
 
 ---
 
+## Tool Profiles (Cut Schema Token Overhead by 77.8%)
+
+Smaller and faster models can pass `--profile core` (or `SWD_TOOLSET=core`) to keep context lean while keeping access to **all 248 typed SolidWorks actions** through `discover_solidworks_actions`, `execute_solidworks_action`, and `execute_solidworks_batch`:
+
+| Profile | Command / Env | Tools | Measured JSON Schema | Est. Tokens (`chars / 4`) | Best For |
+| --- | --- | :---: | :---: | :---: | --- |
+| **`core`** | `swd-mcp serve --profile core` | **14** | `12,471` bytes | **~3,118** (**-77.8%**) | Fast / small models, low token burn |
+| **`read-only`** | `swd-mcp serve --profile read-only` | **27** | `26,583` bytes | **~6,646** (-52.6%) | Safe audits, inspection, DFM checks |
+| **`full`** *(default)* | `swd-mcp serve --profile full` | **54** | `56,115` bytes | **~14,029** | Frontier models, local full-desktop CAD |
+
+*Measured directly from `create_server(toolset=...).list_tools()` (`tests/test_tool_profiles.py`).*
+
+### Best For vs Not Ideal For (Honest Scope)
+
+| Best For | Not Ideal For |
+| --- | --- |
+| Parametric edits, dimensions, equations, configurations, and BOM/drawing/STEP/DXF/PDF exports | Freeform artistic sculpting or unguided 100-step sketch-by-sketch clicking |
+| Atomic multi-step CAD edits (`execute_solidworks_batch`) with `GetWhatsWrong` + `EditUndo2` rollback | Unattended production manufacturing release without licensed engineer review |
+| Closed-loop QA: clearances (`ClosestDistance`), DOF wiggle checks, DfAM overhang/wall heatmaps, visual diffs | Complex organic multi-body geometry directly via MCP calls (generate via `build123d` / STEP import instead) |
+
+See committed sample artifacts in [`samples/`](./samples/) (`clean_bracket_assembly.step`, `flawed_bracket_assembly.step`, `flawed_audit_report.md`, `build_fourbar_live.py`).
+
+### Independent Project & Binary Verification (Free Trust Controls)
+
+`swd-mcp` is an **independent, community-maintained, source-available project** (PolyForm Noncommercial 1.0.0 — no enterprise vendor SLA). Until Authenticode code signing (e.g., SignPath Foundation for OSS) is active, Windows SmartScreen may warn on unsigned `.exe` downloads. Free verification options:
+
+- **Verify SHA-256:** Compare downloads against [`SHA256SUMS.txt`](https://swd-mcp.abhishek-godara.workers.dev/downloads/SHA256SUMS.txt) (`Get-FileHash SwdMcp.Launcher.exe -Algorithm SHA256`).
+- **GitHub Actions CI build provenance:** [`.github/workflows/build-launcher.yml`](./.github/workflows/build-launcher.yml) compiles `SwdMcp.Launcher.exe` from public source on `windows-latest` with `actions/attest-build-provenance@v2` (`gh attestation verify SwdMcp.Launcher.exe --owner abhishek-godara`).
+- **Run from source (zero `.exe` download):** Use [`install.ps1`](./install.ps1) or `pip install "swd-mcp[cad,remote]"` to inspect every line locally.
+
+---
+
 ## Visual Perception & Geometry Truth
 
 `swd-mcp` ships built-in visual perception helpers (`swd_mcp.perception`) so both human reviewers and multimodal AI clients can inspect manufacturability, UI targets, and geometry deltas in a single glance:

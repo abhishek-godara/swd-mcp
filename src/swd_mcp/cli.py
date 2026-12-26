@@ -1497,6 +1497,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument("--auth-token", default=None, help="Bearer token for HTTP mode (or set SWD_REMOTE_TOKEN; auto-generated if omitted).")
     p_serve.add_argument("--allowed-host", action="append", default=[], help="Extra allowed Host header for tunnel domain (repeatable).")
     p_serve.add_argument("--allowed-origin", action="append", default=[], help="Allowed browser Origin header (repeatable).")
+    p_serve.add_argument(
+        "--profile",
+        choices=("full", "core", "read-only"),
+        default="full",
+        help="Tool surface profile: 'full' (54 tools), 'core' (14 multiplexed tools for smaller models), or 'read-only' (inspect only).",
+    )
 
     p_connect = sub.add_parser(
         "connect",
@@ -1543,6 +1549,11 @@ def main(argv: list[str] | None = None) -> int:
                 allowed_origins=ns.allowed_origin,
             )
             return 0
+
+        import os
+
+        if getattr(ns, "profile", "full") != "full":
+            os.environ["SWD_TOOLSET"] = ns.profile
 
         from swd_mcp.mcp_server.server import main as server_main
 
