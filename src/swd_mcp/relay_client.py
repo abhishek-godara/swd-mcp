@@ -188,17 +188,39 @@ async def run_relay_client(
                     delay = 1.0
                     hb_task = asyncio.create_task(_heartbeat_loop(ws))
                     send_lock = asyncio.Lock()
+                    max_concurrent = 16
+                    req_timeout_sec = 50.0
+                    sem = asyncio.Semaphore(max_concurrent)
                     in_flight: set[asyncio.Task[None]] = set()
+
+                    async def _send_frame(payload_obj: dict[str, Any]) -> None:
+                        try:
+                            async with send_lock:
+                                await ws.send(json.dumps(payload_obj))
+                        except Exception:
+                            pass
 
                     async def _handle_request_frame(req_frame: dict[str, Any], rid: str) -> None:
                         try:
-                            status, resp_headers, resp_body = await dispatch_asgi_request(
-                                app,
-                                method=str(req_frame.get("method", "POST")),
-                                path=str(req_frame.get("path", "/mcp")),
-                                headers=req_frame.get("headers") if isinstance(req_frame.get("headers"), dict) else {},
-                                body=str(req_frame.get("body", "")),
-                                internal_token=internal_token,
+                            status, resp_headers, resp_body = await asyncio.wait_for(
+                                dispatch_asgi_request(
+                                    app,
+                                    method=str(req_frame.get("method", "POST")),
+                                    path=str(req_frame.get("path", "/mcp")),
+                                    headers=req_frame.get("headers") if isinstance(req_frame.get("headers"), dict) else {},
+                                    body=str(req_frame.get("body", "")),
+                                    internal_token=internal_token,
+                                ),
+                                timeout=req_timeout_sec,
+                            )
+                        except asyncio.TimeoutError:
+                            status = 504
+                            resp_headers = {"content-type": "application/json; charset=utf-8"}
+                            resp_body = json.dumps(
+                                {
+                                    "jsonrpc": "2.0",
+                                    "error": {"code": -32002, "message": "Local MCP request timed out."},
+                                }
                             )
                         except Exception as exc:
                             print(f"[swd-mcp connect] Local MCP error: {type(exc).__name__}: {exc}", file=sys.stderr)
@@ -210,7 +232,9 @@ async def run_relay_client(
                                     "error": {"code": -32603, "message": "Local MCP execution error."},
                                 }
                             )
-                        payload = json.dumps(
+                        finally:
+                            sem.release()
+                        await _send_frame(
                             {
                                 "type": "mcp_response",
                                 "id": rid,
@@ -219,11 +243,6 @@ async def run_relay_client(
                                 "body": resp_body,
                             }
                         )
-                        try:
-                            async with send_lock:
-                                await ws.send(payload)
-                        except Exception:
-                            pass
 
                     try:
                         async for raw_msg in ws:
@@ -238,6 +257,26 @@ async def run_relay_client(
                             req_id = frame.get("id")
                             if not isinstance(req_id, str):
                                 continue
+                            if sem.locked():
+                                await _send_frame(
+                                    {
+                                        "type": "mcp_response",
+                                        "id": req_id,
+                                        "status": 429,
+                                        "headers": {"content-type": "application/json; charset=utf-8"},
+                                        "body": json.dumps(
+                                            {
+                                                "jsonrpc": "2.0",
+                                                "error": {
+                                                    "code": -32003,
+                                                    "message": "Too many concurrent requests on local workstation (max 16).",
+                                                },
+                                            }
+                                        ),
+                                    }
+                                )
+                                continue
+                            await sem.acquire()
                             task = asyncio.create_task(_handle_request_frame(frame, req_id))
                             in_flight.add(task)
                             task.add_done_callback(in_flight.discard)
