@@ -1,5 +1,8 @@
 """Smoke tests verifying the swd-mcp package scaffold."""
 
+from pathlib import Path
+import tomllib
+
 from swd_mcp import __version__, advisor, assembly, auditor, bridge, intent, knowledge, mcp_server, solvers
 from swd_mcp.auditor import Severity, run_basic_intent_audit
 from swd_mcp.bridge import ExecutionBackend, HeadlessBridge
@@ -13,7 +16,8 @@ from swd_mcp.solvers import (
 
 
 def test_package_imports_and_version() -> None:
-    assert __version__ == "3.3.0"
+    pyproject = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    assert __version__ == pyproject["project"]["version"]
     assert all(m is not None for m in (advisor, assembly, intent, knowledge, solvers, auditor, bridge, mcp_server))
 
 
