@@ -86,11 +86,14 @@ class DotNetSolidWorksBridge:
         base_url: str | None = None,
         timeout_sec: float = 15.0,
         auth_token: str | None = None,
+        health_cache_ttl_sec: float = 2.0,
     ) -> None:
         resolved = (base_url or os.environ.get("SW_CAD_AI_DOTNET_URL") or DEFAULT_DOTNET_BRIDGE_URL).rstrip("/")
         self.base_url = resolved
         self.timeout_sec = float(timeout_sec)
         self.auth_token = (auth_token or "").strip()
+        self._health_cache_ttl_sec = max(0.0, float(health_cache_ttl_sec))
+        self._health_cache: tuple[float, dict[str, Any]] | None = None
 
     def _resolve_auth_token(self) -> str:
         if len(self.auth_token) >= 16:
@@ -128,11 +131,25 @@ class DotNetSolidWorksBridge:
         with urllib.request.urlopen(req, timeout=eff_timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def health(self) -> dict[str, Any]:
-        """Check whether the local .NET sidecar HTTP server is reachable."""
+    def health(self, *, use_cache: bool = True) -> dict[str, Any]:
+        """Check whether the local .NET sidecar HTTP server is reachable (2s TTL cache for ok responses)."""
+        now = time.monotonic()
+        if (
+            use_cache
+            and self._health_cache_ttl_sec > 0
+            and self._health_cache is not None
+            and (now - self._health_cache[0]) < self._health_cache_ttl_sec
+        ):
+            return dict(self._health_cache[1])
         try:
-            return self._request_json("GET", "/health")
+            res = self._request_json("GET", "/health")
+            if isinstance(res, dict) and res.get("status") == "ok" and self._health_cache_ttl_sec > 0:
+                self._health_cache = (now, dict(res))
+            else:
+                self._health_cache = None
+            return res
         except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            self._health_cache = None
             return {
                 "status": "unavailable",
                 "backend": "dotnet",
@@ -153,7 +170,7 @@ class DotNetSolidWorksBridge:
 
     def ensure_sidecar_running(self, wait_sec: float = 8.0) -> dict[str, Any]:
         """Start the compiled Release SwdMcp.DotNetBridge.exe if unreachable and wait for /health."""
-        current = self.health()
+        current = self.health(use_cache=False)
         if current.get("status") == "ok":
             return current
         exe = default_dotnet_exe_path()
@@ -185,7 +202,7 @@ class DotNetSolidWorksBridge:
             }
         deadline = time.monotonic() + max(0.5, float(wait_sec))
         while time.monotonic() < deadline:
-            res = self.health()
+            res = self.health(use_cache=False)
             if res.get("status") == "ok":
                 return res
             time.sleep(0.15)
