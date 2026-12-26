@@ -91,7 +91,9 @@ def _read_mass_and_bounds(doc: Any, density_kg_m3: float) -> MassAndBoundsSummar
     if body_count == 0 and hasattr(doc, "Extension"):
         try:
             ext = _call_or_attr(doc, "Extension")
-            if hasattr(ext, "CreateMassProperty"):
+            if hasattr(ext, "CreateMassProperty2"):
+                mp_obj = ext.CreateMassProperty2()
+            elif hasattr(ext, "CreateMassProperty"):
                 mp_obj = ext.CreateMassProperty()
                 if mp_obj is not None:
                     vol_m3 = float(_call_or_attr(mp_obj, "Volume") or 0.0)

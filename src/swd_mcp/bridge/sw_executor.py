@@ -1731,7 +1731,9 @@ class SolidWorksExecutor:
 
             mass_props: dict[str, Any] = {}
             ext = _call_or_attr(doc, "Extension")
-            if ext is not None and hasattr(ext, "CreateMassProperty"):
+            if ext is not None and hasattr(ext, "CreateMassProperty2"):
+                mp = ext.CreateMassProperty2()
+            elif ext is not None and hasattr(ext, "CreateMassProperty"):
                 mp = ext.CreateMassProperty()
                 if mp is not None:
                     vol_m3 = float(_call_or_attr(mp, "Volume") or 0.0)
