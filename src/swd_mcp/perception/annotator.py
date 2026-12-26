@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -21,20 +20,20 @@ _TEXT_SECONDARY = (165, 180, 200)
 _ACCENT_BLUE = (59, 130, 246)
 
 _AXIS_COLORS = (
-    (239, 68, 68),   # X: red
-    (34, 197, 94),   # Y: green
-    (59, 130, 246),  # Z: blue
+    (248, 113, 113),  # X: coral-red (>= 6:1 on dark triad disc)
+    (74, 222, 128),   # Y: green
+    (96, 165, 250),   # Z: blue
 )
 
 _SOM_PALETTE = (
     (245, 158, 11),  # amber
     (6, 182, 212),   # cyan
-    (236, 72, 153),  # pink/magenta
+    (244, 114, 182), # pink/magenta
     (132, 204, 22),  # lime
-    (249, 115, 22),  # orange
-    (99, 102, 241),  # indigo
-    (20, 184, 166),  # teal
-    (239, 68, 68),   # red
+    (251, 146, 60),  # orange
+    (129, 140, 248), # indigo-400 (>= 5.9:1 with dark text)
+    (45, 212, 191),  # teal
+    (248, 113, 113), # red
 )
 
 # Unit axis directions projected onto 2D view plane for the triad icon
@@ -155,7 +154,7 @@ def _draw_triad(
     pad = radius + 16
     draw.ellipse((cx - pad, cy - pad, cx + pad, cy + pad), fill=(24, 30, 40), outline=_BORDER_COLOR, width=1)
 
-    for axis, color, label in zip(basis_axes, _AXIS_COLORS, labels):
+    for axis, color, label in zip(basis_axes, _AXIS_COLORS, labels, strict=True):
         dx = axis[0] * right[0] + axis[1] * right[1] + axis[2] * right[2]
         dy = axis[0] * up[0] + axis[1] * up[1] + axis[2] * up[2]
         mag = float(np.hypot(dx, dy))
