@@ -9,6 +9,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -40,6 +41,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,cad]" cadquery-ocp-novtk cadquery-ocp-proxy pillow pywin32 pyyaml
           python -c "import OCP, build123d, quiddity, trimesh; print('CAD OK:', build123d.__version__)"
+
+      - name: Lint Python sources with ruff
+        shell: pwsh
+        run: python -m ruff check src tests
 
       - name: Validate JSON and YAML manifests
         shell: pwsh
@@ -80,7 +85,7 @@ jobs:
       - name: Validate PowerShell scripts parse cleanly
         shell: pwsh
         run: |
-          $scripts = @('install.ps1', 'scripts/publish_sidecar.ps1') | Where-Object { Test-Path $_ }
+          $scripts = @('install.ps1', 'scripts/publish_sidecar.ps1', 'scripts/publish_releases.ps1', 'scripts/setup_remote_task.ps1') | Where-Object { Test-Path $_ }
           foreach ($s in $scripts) {
             $errors = $null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $s), [ref]$null, [ref]$errors) | Out-Null
@@ -90,8 +95,11 @@ jobs:
             Write-Host "OK PS1: $s"
           }
 
+  # Only runs on manual workflow_dispatch (or self-hosted runner with SolidWorks DLLs)
+  # to avoid burning a GitHub-hosted windows-latest runner that always skips.
   conditional-dotnet-build:
     name: .NET 8 Sidecar Build (Only When SolidWorks Interop DLLs Exist)
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 10
 
