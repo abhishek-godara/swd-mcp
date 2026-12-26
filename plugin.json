@@ -1,7 +1,7 @@
 {
   "name": "swd-mcp",
   "displayName": "SolidWorks MCP (swd-mcp)",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "description": "Mechanical design engineering skill and SolidWorks 2026 MCP workflow: early-bound .NET 8 STA sidecar, closed-loop visual/DOF verification, safety rails, and OAuth 2.0 web relay.",
   "author": {
     "name": "Abhishek Godara",

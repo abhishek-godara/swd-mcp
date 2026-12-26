@@ -3,7 +3,7 @@
   "name": "io.github.abhishek-godara/swd-mcp",
   "title": "swd-mcp",
   "description": "SolidWorks MCP (.NET 8 + Python, SW 2026): 54 tools, visual/DOF checks & OAuth relay for web AI.",
-  "version": "3.3.0",
+  "version": "3.3.1",
   "websiteUrl": "https://swd-mcp.abhishek-godara.workers.dev",
   "repository": {
     "url": "https://github.com/abhishek-godara/swd-mcp",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "swd-mcp",
-      "version": "3.3.0",
+      "version": "3.3.1",
       "runtimeHint": "python",
       "transport": {
         "type": "stdio"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "swd-mcp"
-version = "3.3.0"
+version = "3.3.1"
 description = "SolidWorks MCP server (.NET 8 + Python, SW 2026 verified): 54 local tools, visual/DOF checks & OAuth 2.0 web relay for ChatGPT, Claude & Gemini."
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"

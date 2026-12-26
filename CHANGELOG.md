@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.3.1] - 2026-12-27
+
+### Added
+- **Tool Profiles (`--profile core|read-only|full`):** Added `core` profile (14 multiplexed tools, 12,471 bytes, ~3,118 est. tokens — **77.8% smaller** schema overhead than `full`) and `read-only` CLI alias while retaining access to all 248 typed actions.
+- **Windows Desktop Launcher (`dotnet/SwdMcp.Launcher/`):** Single-file `.NET 8` WinForms tray manager with DPAPI-encrypted pairing token storage, `SWD_DEVICE_TOKEN` env-var passing, `SLDWORKS.exe` status polling, auto-start toggle, and `-EncodedCommand` CLI installer with `uv pip` fallback.
+- **CI Build Provenance (`.github/workflows/build-launcher.yml`):** Free GitHub Actions build for `SwdMcp.Launcher.exe` with `SHA256SUMS.txt` and `actions/attest-build-provenance@v2`.
+
+### Fixed
+- **MCP `2026-07-28` Header Forwarding (`relay_client.py`):** Forward all safe `mcp-*` headers (`mcp-method`, `mcp-name`, `mcp-param-*`, `mcp-protocol-version`, `mcp-session-id`) and `last-event-id` through the in-memory ASGI bridge so ChatGPT (`openai-mcp/1.0.0`) connects cleanly.
+- **Installer Extras (`install.ps1`):** Install `.[cad,remote]` instead of base package so fresh installs include `websockets`, `build123d`, `cadquery-ocp-novtk`, `isofits`, and `quiddity`.
+
 ## [0.5.0-dotnet] - 2026-12-01
 
 ### Added
