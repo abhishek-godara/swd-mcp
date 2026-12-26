@@ -251,6 +251,6 @@ Every project below has real strengths and serves slightly different needs. Data
 
 Contributions are welcome — see [**`CONTRIBUTING.md`**](./CONTRIBUTING.md), browse [**`good-first-issue`**](https://github.com/abhishek-godara/swd-mcp/labels/good-first-issue) (localized plane-name maps, catalog parity tests, SW 2022–2025 verification), and submit environment results via the [**in-site Compatibility Report form**](https://swd-mcp.abhishek-godara.workers.dev/#/compatibility) (or [**GitHub template**](./.github/ISSUE_TEMPLATE/compatibility-report.yml)) and bugs via [**Bug Report**](./.github/ISSUE_TEMPLATE/bug-report.yml). Security issues should follow [**`SECURITY.md`**](./SECURITY.md).
 
-Released under the [**PolyForm Noncommercial License 1.0.0**](./LICENSE) — free for individual, student, hobbyist, and non-commercial research use. Commercial use requires separate written permission from the maintainer.
+Released under the [**PolyForm Noncommercial License 1.0.0**](./LICENSE) — free for individual, student, hobbyist, and non-commercial research use. Commercial / workplace licenses are available upon request from the maintainer (`abhishekgodara611@gmail.com`).
 
 <sub><strong>Non-Affiliation Disclaimer:</strong> <code>swd-mcp</code> is an independent source-available project and is not affiliated with, endorsed by, or sponsored by Dassault Systèmes or SolidWorks Corporation. SOLIDWORKS® is a registered trademark of Dassault Systèmes SolidWorks Corporation. Users must hold their own valid SolidWorks license.</sub>
