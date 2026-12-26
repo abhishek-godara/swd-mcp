@@ -1131,6 +1131,7 @@ def create_server() -> MCPServer:
             mesh_b_path,
             target_clearance_mm=target_clearance_mm,
             max_samples=max_samples,
+            include_face_colors=False,
         )
         out = {"status": "ok", **res}
         if cleanup_inputs:

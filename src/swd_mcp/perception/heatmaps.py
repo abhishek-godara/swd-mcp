@@ -495,7 +495,7 @@ def analyze_mesh_overhangs(
     colors[steep_mask] = _COLOR_ERROR_RED
 
     severity: list[str] = []
-    for is_steep, is_caut in zip(steep_mask, caution_mask):
+    for is_steep, is_caut in zip(steep_mask, caution_mask, strict=True):
         if is_steep:
             severity.append("steep")
         elif is_caut:
@@ -570,7 +570,7 @@ def analyze_mesh_wall_thickness(
     # Aggregate minimum wall thickness per face for heatmap coloring
     n_faces = len(mesh.faces)
     face_min = np.full(n_faces, np.inf, dtype=np.float64)
-    for fi, d, ok in zip(face_idx, measured, valid_mask):
+    for fi, d, ok in zip(face_idx, measured, valid_mask, strict=True):
         if ok and d < face_min[fi]:
             face_min[fi] = d
 
@@ -584,7 +584,7 @@ def analyze_mesh_wall_thickness(
         round(float(v), 4) if np.isfinite(v) else None for v in face_min
     ]
     sample_thickness_out: list[float | None] = [
-        round(float(v), 4) if ok else None for v, ok in zip(measured, valid_mask)
+        round(float(v), 4) if ok else None for v, ok in zip(measured, valid_mask, strict=True)
     ]
 
     return {
@@ -613,6 +613,7 @@ def analyze_pair_clearances(
     *,
     target_clearance_mm: float = 0.25,
     max_samples: int = 400,
+    include_face_colors: bool = True,
 ) -> dict[str, Any]:
     """Compute closest surface distance, penetration/collision checks, and tight-clearance stats."""
     mesh_a = _load_mesh(mesh_a_or_path)
@@ -660,39 +661,6 @@ def analyze_pair_clearances(
         closest_pt_a = cp_a_for_b[idx_min_b]
         closest_pt_b = pts_b[idx_min_b]
 
-    # Per-face coloring for mesh A (and mesh B)
-    colors_a = np.tile(np.array(_COLOR_SAFE_GREEN, dtype=np.uint8), (len(mesh_a.faces), 1))
-    colors_b = np.tile(np.array(_COLOR_SAFE_GREEN, dtype=np.uint8), (len(mesh_b.faces), 1))
-
-    # Map mesh A sample distances onto mesh A faces via closest face index from B->A + A sample proximity
-    _, _, a_face_of_a, _ = _exact_points_to_mesh_distance(pts_a, mesh_a)
-    for fi, is_col, is_tight in zip(a_face_of_a, colliding_a, tight_a):
-        if fi >= 0:
-            if is_col:
-                colors_a[fi] = _COLOR_ERROR_RED
-            elif is_tight and not np.array_equal(colors_a[fi], _COLOR_ERROR_RED):
-                colors_a[fi] = _COLOR_TIGHT_PURPLE
-    for fi, is_col, is_tight in zip(fi_a_for_b, colliding_b, tight_b):
-        if fi >= 0:
-            if is_col:
-                colors_a[fi] = _COLOR_ERROR_RED
-            elif is_tight and not np.array_equal(colors_a[fi], _COLOR_ERROR_RED):
-                colors_a[fi] = _COLOR_TIGHT_PURPLE
-
-    _, _, b_face_of_b, _ = _exact_points_to_mesh_distance(pts_b, mesh_b)
-    for fi, is_col, is_tight in zip(b_face_of_b, colliding_b, tight_b):
-        if fi >= 0:
-            if is_col:
-                colors_b[fi] = _COLOR_ERROR_RED
-            elif is_tight and not np.array_equal(colors_b[fi], _COLOR_ERROR_RED):
-                colors_b[fi] = _COLOR_TIGHT_PURPLE
-    for fi, is_col, is_tight in zip(fi_b_for_a, colliding_a, tight_a):
-        if fi >= 0:
-            if is_col:
-                colors_b[fi] = _COLOR_ERROR_RED
-            elif is_tight and not np.array_equal(colors_b[fi], _COLOR_ERROR_RED):
-                colors_b[fi] = _COLOR_TIGHT_PURPLE
-
     has_collision = colliding_count > 0
     if has_collision:
         status = "collision"
@@ -703,7 +671,7 @@ def analyze_pair_clearances(
 
     backend = backend_a if backend_a == backend_b else f"{backend_a}+{backend_b}"
 
-    return {
+    result: dict[str, Any] = {
         "backend": backend,
         "status": status,
         "has_collision": has_collision,
@@ -719,9 +687,45 @@ def analyze_pair_clearances(
         "inside_point_count": int(np.count_nonzero(inside_a_in_b) + np.count_nonzero(inside_b_in_a)),
         "closest_point_a_mm": [round(float(v), 4) for v in closest_pt_a],
         "closest_point_b_mm": [round(float(v), 4) for v in closest_pt_b],
-        "face_colors_a": colors_a.tolist(),
-        "face_colors_b": colors_b.tolist(),
     }
+
+    if include_face_colors:
+        colors_a = np.tile(np.array(_COLOR_SAFE_GREEN, dtype=np.uint8), (len(mesh_a.faces), 1))
+        colors_b = np.tile(np.array(_COLOR_SAFE_GREEN, dtype=np.uint8), (len(mesh_b.faces), 1))
+
+        # Map mesh A sample distances onto mesh A faces via closest face index from B->A + A sample proximity
+        _, _, a_face_of_a, _ = _exact_points_to_mesh_distance(pts_a, mesh_a)
+        for fi, is_col, is_tight in zip(a_face_of_a, colliding_a, tight_a, strict=True):
+            if fi >= 0:
+                if is_col:
+                    colors_a[fi] = _COLOR_ERROR_RED
+                elif is_tight and not np.array_equal(colors_a[fi], _COLOR_ERROR_RED):
+                    colors_a[fi] = _COLOR_TIGHT_PURPLE
+        for fi, is_col, is_tight in zip(fi_a_for_b, colliding_b, tight_b, strict=True):
+            if fi >= 0:
+                if is_col:
+                    colors_a[fi] = _COLOR_ERROR_RED
+                elif is_tight and not np.array_equal(colors_a[fi], _COLOR_ERROR_RED):
+                    colors_a[fi] = _COLOR_TIGHT_PURPLE
+
+        _, _, b_face_of_b, _ = _exact_points_to_mesh_distance(pts_b, mesh_b)
+        for fi, is_col, is_tight in zip(b_face_of_b, colliding_b, tight_b, strict=True):
+            if fi >= 0:
+                if is_col:
+                    colors_b[fi] = _COLOR_ERROR_RED
+                elif is_tight and not np.array_equal(colors_b[fi], _COLOR_ERROR_RED):
+                    colors_b[fi] = _COLOR_TIGHT_PURPLE
+        for fi, is_col, is_tight in zip(fi_b_for_a, colliding_a, tight_a, strict=True):
+            if fi >= 0:
+                if is_col:
+                    colors_b[fi] = _COLOR_ERROR_RED
+                elif is_tight and not np.array_equal(colors_b[fi], _COLOR_ERROR_RED):
+                    colors_b[fi] = _COLOR_TIGHT_PURPLE
+
+        result["face_colors_a"] = colors_a.tolist()
+        result["face_colors_b"] = colors_b.tolist()
+
+    return result
 
 
 def _camera_basis(view_name: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
