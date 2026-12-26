@@ -114,6 +114,19 @@ def log_tool_event(
     return record
 
 
+_HOME_PATH_RE = re.compile(r"([A-Za-z]:\\Users\\|/home/|/Users/)[^\\/\s\"']+", re.IGNORECASE)
+
+
+def _scrub_user_paths(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _scrub_user_paths(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_scrub_user_paths(item) for item in value]
+    if isinstance(value, str):
+        return _HOME_PATH_RE.sub(r"\1<user>", value)
+    return value
+
+
 def record_feedback(
     *,
     outcome: str,
@@ -129,6 +142,8 @@ def record_feedback(
     log_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Save structured end-of-task or correction feedback locally for later root-cause analysis."""
+    if not logging_enabled() and log_dir is None:
+        return {"status": "disabled", "message": "Local logging/feedback is disabled via SWD_LOGGING=0."}
     sid = session_id or current_session_id()
     date_str = _today_str()
     rec = {
@@ -269,7 +284,8 @@ def export_analysis_bundle(
         else root / "bundles" / f"swd_feedback_bundle_{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
     )
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    scrubbed = _scrub_user_paths(data)
+    target.write_text(json.dumps(scrubbed, ensure_ascii=False, indent=2), encoding="utf-8")
     return {
         "status": "ok",
         "bundle_path": str(target),
