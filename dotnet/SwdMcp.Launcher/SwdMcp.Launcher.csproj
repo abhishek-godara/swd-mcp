@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SwdMcp.Launcher</AssemblyName>
+    <RootNamespace>SwdMcp.Launcher</RootNamespace>
+    <Version>3.3.0</Version>
+    <Product>SolidWorks MCP Launcher</Product>
+    <Company>swd-mcp</Company>
+    <Description>Lightweight Windows desktop manager and system tray launcher for swd-mcp (SolidWorks MCP Server).</Description>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+</Project>

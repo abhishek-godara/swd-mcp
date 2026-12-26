@@ -204,26 +204,27 @@ else {
     }
 }
 
-# 4. Editable install of swd-mcp
-Write-Step "Installing swd-mcp (editable)..."
+# 4. Editable install of swd-mcp with CAD and remote relay extras
+Write-Step "Installing swd-mcp[cad,remote] (editable)..."
+$InstallSpec = "${TargetRepo}[cad,remote]"
 if ($DryRun) {
     if ($PyTool.Kind -eq "uv") {
-        Write-Note "DRY RUN: uv pip install --python `"$VenvPython`" -e `"$TargetRepo`""
+        Write-Note "DRY RUN: uv pip install --python `"$VenvPython`" -e `"$InstallSpec`""
     }
     else {
-        Write-Note "DRY RUN: `"$VenvPython`" -m pip install -e `"$TargetRepo`""
+        Write-Note "DRY RUN: `"$VenvPython`" -m pip install -e `"$InstallSpec`""
     }
 }
 else {
     if ($PyTool.Kind -eq "uv") {
-        & $PyTool.Command pip install --python $VenvPython -e $TargetRepo
+        & $PyTool.Command pip install --python $VenvPython -e $InstallSpec
         if ($LASTEXITCODE -ne 0) {
             throw "uv pip install failed with exit code $LASTEXITCODE."
         }
     }
     else {
         & $VenvPython -m pip install --upgrade pip
-        & $VenvPython -m pip install -e $TargetRepo
+        & $VenvPython -m pip install -e $InstallSpec
         if ($LASTEXITCODE -ne 0) {
             throw "pip install -e failed with exit code $LASTEXITCODE."
         }
