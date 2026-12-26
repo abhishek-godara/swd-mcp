@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -52,6 +54,19 @@ public static class Program
             Directory.CreateDirectory(dir);
             string tokenPath = Path.Combine(dir, "sidecar.token");
             File.WriteAllText(tokenPath, generated, new UTF8Encoding(false));
+            if (OperatingSystem.IsWindows())
+            {
+                var info = new FileInfo(tokenPath);
+                var security = new FileSecurity();
+                security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+                var user = WindowsIdentity.GetCurrent().User;
+                if (user != null)
+                {
+                    security.AddAccessRule(new FileSystemAccessRule(
+                        user, FileSystemRights.FullControl, AccessControlType.Allow));
+                }
+                info.SetAccessControl(security);
+            }
         }
         catch
         {

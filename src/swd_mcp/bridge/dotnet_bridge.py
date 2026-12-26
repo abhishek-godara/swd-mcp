@@ -72,7 +72,16 @@ def _load_or_create_sidecar_token() -> str:
     fresh = secrets.token_urlsafe(32)
     try:
         tok_path.parent.mkdir(parents=True, exist_ok=True)
-        tok_path.write_text(fresh, encoding="utf-8")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+        fd = os.open(str(tok_path), flags, 0o600)
+        try:
+            os.write(fd, fresh.encode("utf-8"))
+        finally:
+            os.close(fd)
+        try:
+            os.chmod(tok_path, 0o600)
+        except OSError:
+            pass
     except OSError:
         pass
     return fresh
