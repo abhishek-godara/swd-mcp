@@ -7,7 +7,6 @@ import re
 from typing import Any, Literal
 
 import build123d as b3d
-from OCP.BRepAdaptor import BRepAdaptor_Surface
 from pydantic import BaseModel, Field
 import quiddity
 
@@ -158,12 +157,13 @@ def _extract_cylinder_features(solid_id: str, solid: b3d.Solid) -> tuple[list[Cy
     for face in solid.faces():
         if face.geom_type != b3d.GeomType.CYLINDER:
             continue
-        surf = BRepAdaptor_Surface(face.wrapped).Cylinder()
-        radius = float(surf.Radius())
+        radius = float(face.radius)
         cyl_radii.append(radius)
-        loc = surf.Location().Coord()
-        ax = _norm3(tuple(float(v) for v in surf.Axis().Direction().Coord()))
-        origin = (float(loc[0]), float(loc[1]), float(loc[2]))
+        axis_obj = face.axis_of_rotation
+        pos = axis_obj.position
+        direction = axis_obj.direction
+        ax = _norm3((float(direction.X), float(direction.Y), float(direction.Z)))
+        origin = (float(pos.X), float(pos.Y), float(pos.Z))
 
         # Determine hole (inward normal) vs shaft/boss (outward normal)
         pt = face.center()

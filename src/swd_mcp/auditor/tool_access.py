@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any, Literal
 
 import build123d as b3d
-from OCP.BRepAdaptor import BRepAdaptor_Surface
 from pydantic import BaseModel, Field
 
 from swd_mcp.auditor.models import AuditFinding, AuditReport, Severity
@@ -172,11 +171,11 @@ def _auto_detect_fasteners(solids: Sequence[b3d.Solid]) -> list[FastenerAccessSp
         for face in faces:
             if face.geom_type != b3d.GeomType.CYLINDER:
                 continue
-            surf = BRepAdaptor_Surface(face.wrapped).Cylinder()
-            r = float(surf.Radius())
-            loc = surf.Location().Coord()
-            axis = surf.Axis().Direction().Coord()
-            cyls.append((r, (float(loc[0]), float(loc[1]), float(loc[2])), _norm3((float(axis[0]), float(axis[1]), float(axis[2]))), face))
+            r = float(face.radius)
+            axis_obj = face.axis_of_rotation
+            pos = axis_obj.position
+            direction = axis_obj.direction
+            cyls.append((r, (float(pos.X), float(pos.Y), float(pos.Z)), _norm3((float(direction.X), float(direction.Y), float(direction.Z))), face))
 
         if len(cyls) < 2:
             continue
