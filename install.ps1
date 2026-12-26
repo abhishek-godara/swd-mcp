@@ -280,6 +280,19 @@ else {
 }
 Write-Note "Security note: locally built or release-bundled SwdMcp.DotNetBridge.exe is unsigned unless separately Authenticode-signed."
 
+# 5b. Detect local SolidWorks installation (read-only registry/path check; never launches SolidWorks)
+$SwExeCandidates = @(
+    "C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SLDWORKS.exe",
+    "D:\Program Files\SOLIDWORKS Corp\SOLIDWORKS\SLDWORKS.exe"
+)
+$FoundSwExe = $SwExeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($FoundSwExe) {
+    Write-Note "Detected SolidWorks executable: $FoundSwExe"
+}
+else {
+    Write-WarnLine "Default SLDWORKS.exe path not found; offline/STEP tools still work, verify SW install path if needed."
+}
+
 # 6. Run read-only swd-doctor
 Write-Step "Running read-only diagnostics (swd-doctor)..."
 if ($DryRun) {
@@ -303,6 +316,9 @@ else {
     Write-Step "Configuring local MCP clients (with timestamped .bak backups)..."
     $ClientArg = if ($Clients -and $Clients.Count -gt 0) { ($Clients -join ",") } else { "all" }
     $SetupArgs = @("setup", "--client", $ClientArg, "--python-exe", $VenvPython, "--repo-dir", $TargetRepo)
+    if ((Test-Path $PrebuiltSidecar) -or (Test-Path $ReleaseSidecar)) {
+        $SetupArgs += "--auto-start-dotnet"
+    }
     if ($InstallSkill) { $SetupArgs += "--install-skill" }
     if ($DryRun) { $SetupArgs += "--dry-run" }
 

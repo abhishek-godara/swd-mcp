@@ -221,6 +221,43 @@ def build_client_config_entry(
     return entry
 
 
+def _strip_jsonc_comments(text: str) -> str:
+    """Strip // and /* */ comments and trailing commas outside string literals for JSONC compatibility."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "*":
+            end = text.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+            continue
+        out.append(ch)
+        i += 1
+    cleaned = "".join(out)
+    return re.sub(r",\s*([}\]])", r"\1", cleaned)
+
+
 def update_json_mcp_config(
     config_path: str | Path,
     entry: dict[str, Any],
@@ -230,7 +267,7 @@ def update_json_mcp_config(
     dry_run: bool = False,
     backup_timestamp: str | None = None,
 ) -> dict[str, Any]:
-    """Insert or update a server entry inside a JSON MCP config with .bak backup and idempotency."""
+    """Insert or update a server entry inside a JSON/JSONC MCP config with .bak backup and idempotency."""
     if root_key not in ("mcpServers", "servers"):
         raise ValueError(f"Unsupported JSON root_key '{root_key}'; expected 'mcpServers' or 'servers'.")
 
@@ -242,8 +279,11 @@ def update_json_mcp_config(
         if raw_text.strip():
             try:
                 parsed = json.loads(raw_text)
-            except json.JSONDecodeError as exc:
-                raise ValueError(f"Existing JSON config '{path}' is invalid JSON: {exc}") from exc
+            except json.JSONDecodeError:
+                try:
+                    parsed = json.loads(_strip_jsonc_comments(raw_text))
+                except json.JSONDecodeError as exc:
+                    raise ValueError(f"Existing JSON config '{path}' is invalid JSON: {exc}") from exc
             if not isinstance(parsed, dict):
                 raise ValueError(f"Existing JSON config '{path}' must be a JSON object.")
             existing_data = parsed
