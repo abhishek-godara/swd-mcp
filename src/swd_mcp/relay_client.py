@@ -58,11 +58,22 @@ async def dispatch_asgi_request(
         (b"host", b"127.0.0.1:8765"),
         (b"authorization", f"Bearer {internal_token}".encode("latin-1")),
     ]
+    mcp_header_count = 0
     for k, v in headers.items():
         lower = k.lower()
-        if lower in ("content-type", "accept", "mcp-protocol-version", "mcp-session-id"):
+        is_mcp_hdr = (
+            lower.startswith("mcp-")
+            and len(lower) <= 64
+            and all(ch.isalnum() or ch == "-" for ch in lower)
+            and mcp_header_count < 20
+        )
+        if lower in ("content-type", "accept", "last-event-id") or is_mcp_hdr:
+            if len(v) > 512:
+                continue
             try:
                 raw_headers.append((lower.encode("latin-1"), v.encode("latin-1")))
+                if is_mcp_hdr:
+                    mcp_header_count += 1
             except UnicodeEncodeError:
                 return (
                     400,
