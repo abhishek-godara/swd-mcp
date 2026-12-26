@@ -123,6 +123,7 @@ _REQUIRED_OUTPUT_DIR_TOOLS: frozenset[str] = frozenset(
 )
 _REQUIRED_OUTPUT_DIR_ACTIONS: frozenset[str] = frozenset(
     {
+        "capture_visual",
         "capture_motion_sweep",
         "capture_solidworks_visual",
         "capture_mate_focus",
@@ -145,12 +146,12 @@ def generate_remote_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def is_path_within_allowed_dir(candidate: str | Path, allowed_dir: Path) -> bool:
+def is_path_within_allowed_dir(candidate: str | Path, allowed_dir: Path, *, allow_memory: bool = False) -> bool:
     """Return True only when ``candidate`` resolves inside ``allowed_dir``."""
     raw = str(candidate).strip()
     if not raw or "\x00" in raw:
         return False
-    if raw == ":memory:":
+    if allow_memory and raw == ":memory:":
         return True
     # Block UNC / extended device paths (SMB NTLM relay / namespace escape)
     if raw.startswith("\\\\") or raw.startswith("//"):
@@ -197,7 +198,7 @@ def _collect_path_violations(obj: Any, allowed_dir: Path, prefix: str = "") -> l
                 key_lower in _PATH_ARG_NAMES
                 or key_lower.endswith(("_path", "_dir", "_folder", "_file"))
             ) and isinstance(v, str) and v.strip():
-                if not is_path_within_allowed_dir(v, allowed_dir):
+                if not is_path_within_allowed_dir(v, allowed_dir, allow_memory=(key_lower == "db_path")):
                     violations.append(f"{full_key}='{v}'")
             elif key_lower in ("paths", "image_paths") and isinstance(v, list):
                 for idx, item in enumerate(v):
@@ -275,6 +276,43 @@ def validate_remote_tool_call(
             f"Path access outside --allowed-dir ({allowed_dir.resolve()}) is blocked in --remote-safe mode: "
             + ", ".join(violations[:5])
         )
+
+    # Cap resource-intensive rendering/sampling parameters in remote-safe mode
+    _INT_CAPS: dict[str, int] = {
+        "max_samples": 5000,
+        "width": 2048,
+        "height": 2048,
+        "panel_width": 1280,
+        "panel_height": 1280,
+        "tile_size": 1280,
+        "max_dim": 2048,
+        "steps": 32,
+        "num_frames": 32,
+    }
+    def _check_caps(node: Any, prefix: str = "") -> str | None:
+        if isinstance(node, dict):
+            for k, v in node.items():
+                kl = str(k).lower()
+                if kl in _INT_CAPS and isinstance(v, (int, float)) and not isinstance(v, bool):
+                    if v < 0 or v > _INT_CAPS[kl]:
+                        return f"Parameter '{prefix}{k}={v}' exceeds remote-safe limit (0..{_INT_CAPS[kl]})."
+                if kl == "views" and isinstance(v, list) and len(v) > 8:
+                    return f"Parameter '{prefix}{k}' exceeds remote-safe limit of 8 views."
+                if isinstance(v, (dict, list)):
+                    hit = _check_caps(v, f"{prefix}{k}.")
+                    if hit is not None:
+                        return hit
+        elif isinstance(node, list):
+            for item in node:
+                if isinstance(item, (dict, list)):
+                    hit = _check_caps(item, prefix)
+                    if hit is not None:
+                        return hit
+        return None
+
+    cap_err = _check_caps(args)
+    if cap_err is not None:
+        return cap_err
     return None
 
 

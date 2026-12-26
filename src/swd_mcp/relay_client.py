@@ -265,7 +265,7 @@ async def run_relay_client(
                                 frame = json.loads(raw_msg)
                             except json.JSONDecodeError:
                                 continue
-                            if frame.get("type") != "mcp_request":
+                            if not isinstance(frame, dict) or frame.get("type") != "mcp_request":
                                 continue
                             req_id = frame.get("id")
                             if not isinstance(req_id, str):
