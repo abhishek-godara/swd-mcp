@@ -8,7 +8,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$Version = "v3.3",
+    [string]$Version = "",
     [string]$Configuration = "Release",
     [string]$Runtime = "win-x64",
     [string]$OutputRoot = "dist"
@@ -18,6 +18,14 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $pyproject = Get-Content -Raw (Join-Path $RepoRoot "pyproject.toml")
+    if ($pyproject -match '(?m)^version\s*=\s*"([^"]+)"') {
+        $Version = "v$($Matches[1])"
+    } else {
+        throw "Could not determine version from pyproject.toml; pass -Version explicitly."
+    }
+}
 $DistDir = if ([System.IO.Path]::IsPathRooted($OutputRoot)) { $OutputRoot } else { Join-Path $RepoRoot $OutputRoot }
 
 # 1. Build Local Desktop Edition (.mcpb + self-contained sidecar)
@@ -55,7 +63,14 @@ finally {
     if (Test-Path $RemoteStage) { Remove-Item -Recurse -Force $RemoteStage }
 }
 
+$ChecksumPath = Join-Path $DistDir "SHA256SUMS.txt"
+$ChecksumLines = @($DesktopMcpb, $RemoteZip) | Where-Object { Test-Path $_ } | ForEach-Object {
+    $h = (Get-FileHash -Path $_ -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$h  $(Split-Path -Leaf $_)"
+}
+[System.IO.File]::WriteAllLines($ChecksumPath, $ChecksumLines, [System.Text.UTF8Encoding]::new($false))
+
 Write-Host ""
-Write-Host "Built both release editions:" -ForegroundColor Green
-Get-Item $DesktopMcpb, $RemoteZip | Select-Object Name, Length | Format-Table -AutoSize
-Write-Host "Upload BOTH files to GitHub Release $Version so users pick the edition they need." -ForegroundColor Cyan
+Write-Host "Built both release editions + SHA256SUMS.txt:" -ForegroundColor Green
+Get-Item $DesktopMcpb, $RemoteZip, $ChecksumPath | Select-Object Name, Length | Format-Table -AutoSize
+Write-Host "Upload all three files to GitHub Release $Version so users pick the edition they need." -ForegroundColor Cyan
