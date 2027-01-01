@@ -49,7 +49,7 @@ jobs:
           Get-Content out/SHA256SUMS.txt
 
       - name: Attest build provenance (free GitHub supply-chain verification)
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: out/SwdMcp.Launcher.exe
 
